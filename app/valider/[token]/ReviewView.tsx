@@ -1,0 +1,164 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
+import { Check } from "lucide-react";
+import BrandMark from "@/components/app/BrandMark";
+import Logo from "@/components/Logo";
+import Versions from "@/components/contents/Versions";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { errorMessage } from "@/lib/api";
+import { mediaURL, reviewAPI } from "@/lib/api/contents";
+import { cityOf } from "@/lib/labels";
+import { formatMoment } from "@/lib/time";
+import type { Review } from "@/types/content";
+
+const NAME_KEY = "pulsar360.reviewer";
+
+/** Ouverte depuis WhatsApp, sur téléphone, par quelqu'un qui n'a pas de compte : deux gestes suffisent. */
+export default function ReviewView({ token }: { token: string }) {
+  const [review, setReview] = useState<Review | null>(null);
+  const [failed, setFailed] = useState("");
+  const [name, setName] = useState("");
+  const [note, setNote] = useState("");
+  const [correcting, setCorrecting] = useState(false);
+  const [errors, setErrors] = useState<{ name?: string; note?: string; send?: string }>({});
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    try {
+      setName(localStorage.getItem(NAME_KEY) ?? "");
+    } catch {
+      // Sans stockage, on redemande le nom
+    }
+    reviewAPI
+      .view(token)
+      .then((data) => active && setReview(data))
+      .catch((err) => active && setFailed(errorMessage(err, "Ce contenu n’a pas pu être chargé. Réessayez dans un instant.")));
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  async function decide(decision: "approved" | "returned") {
+    const found = {
+      name: name.trim().length < 2 ? "Indiquez votre nom" : undefined,
+      note: decision === "returned" && !note.trim() ? "Dites ce qu’il faut corriger" : undefined,
+    };
+    setErrors(found);
+    if (found.name || found.note) {
+      document.getElementById(found.note ? "note" : "name")?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      setReview(await reviewAPI.decide(token, { decision, name: name.trim(), ...(decision === "returned" && { note: note.trim() }) }));
+      try {
+        localStorage.setItem(NAME_KEY, name.trim());
+      } catch {
+        // Confort seulement
+      }
+      window.scrollTo({ top: 0 });
+    } catch (err) {
+      setErrors({ send: errorMessage(err, "Votre réponse n’est pas partie. Réessayez.") });
+      // Quelqu'un d'autre a pu répondre entre-temps
+      reviewAPI.view(token).then(setReview).catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (failed) {
+    return (
+      <main className="mx-auto flex min-h-dvh w-full max-w-[640px] flex-col items-start justify-center gap-5 px-5 py-10">
+        <Logo />
+        <h1 className="text-3xl leading-tight tracking-tight">Contenu indisponible</h1>
+        <p className="text-soft">{failed}</p>
+      </main>
+    );
+  }
+  if (!review) {
+    return (
+      <main className="grid min-h-dvh place-items-center text-soft" role="status">
+        Ouverture du contenu
+      </main>
+    );
+  }
+
+  const { brand, decision } = review;
+
+  return (
+    <div className="min-h-dvh bg-paper">
+      <main className="mx-auto flex w-full max-w-[640px] flex-col gap-5 px-4 py-6 sm:py-10">
+        <header className="flex items-center gap-3">
+          <BrandMark brand={brand} className="size-12 rounded-xl text-lg" />
+          <div className="min-w-0">
+            <p className="truncate text-lg font-semibold leading-tight">{brand.name}</p>
+            {review.scheduledAt && (
+              <p className="text-soft">
+                {formatMoment(review.scheduledAt, brand.timezone)}, heure de {cityOf(brand.timezone)}
+              </p>
+            )}
+          </div>
+        </header>
+
+        {decision && (
+          <section role="status" className={decision === "approved" ? "rounded-2xl bg-night p-6 text-white" : "rounded-2xl bg-[#fff1dd] p-6"}>
+            <h1 className="flex items-center gap-2.5 text-2xl leading-tight tracking-tight">
+              {decision === "approved" && <Check aria-hidden="true" className="size-6 text-orange" strokeWidth={2.4} />}
+              {decision === "approved" ? "C’est validé, merci" : "Correction demandée"}
+            </h1>
+            <p className="pt-1.5">
+              {decision === "approved"
+                ? "L’équipe est prévenue et peut publier."
+                : "L’équipe a reçu votre message. Vous aurez un nouveau lien après la correction."}
+            </p>
+          </section>
+        )}
+
+        <article className="rounded-2xl border bg-white p-5 sm:p-8">
+          {!decision && <h1 className="pb-5 text-2xl leading-tight tracking-tight">{review.title}</h1>}
+          <Versions image={review.image && mediaURL(review.image)} versions={review.versions} />
+        </article>
+
+        {!decision && (
+          <form
+            noValidate
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              decide(correcting ? "returned" : "approved");
+            }}
+            className="flex flex-col gap-4 rounded-2xl border bg-white p-5 sm:p-8"
+          >
+            <Field id="name" label="Votre nom" error={errors.name}>
+              <Input id="name" autoComplete="name" maxLength={70} value={name} aria-invalid={!!errors.name} aria-describedby="name-note" onChange={(e) => setName(e.target.value)} />
+            </Field>
+            {correcting && (
+              <Field id="note" label="Ce qu’il faut corriger" error={errors.note}>
+                <Textarea id="note" rows={4} maxLength={1000} autoFocus value={note} aria-invalid={!!errors.note} aria-describedby="note-note" onChange={(e) => setNote(e.target.value)} />
+              </Field>
+            )}
+            {errors.send && <p role="alert" className="text-danger">{errors.send}</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Button type="submit" disabled={busy} className="min-h-13 text-lg">
+                {busy ? "Envoi en cours" : correcting ? "Envoyer la correction" : "Approuver"}
+              </Button>
+              <Button type="button" variant="outline" disabled={busy} className="min-h-13" onClick={() => { setCorrecting(!correcting); setErrors({}); }}>
+                {correcting ? "Annuler" : "Demander une correction"}
+              </Button>
+            </div>
+          </form>
+        )}
+
+        <footer className="flex flex-wrap items-center justify-center gap-x-2 py-4 text-sm text-muted">
+          Validation avec
+          <Link href="/" className="font-semibold text-ink underline underline-offset-4">Pulsar360</Link>
+        </footer>
+      </main>
+    </div>
+  );
+}

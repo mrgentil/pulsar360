@@ -15,7 +15,9 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
   }
 
   validate(accessToken: string, refreshToken: string, profile: Profile) {
-    const email = profile.emails?.[0]?.value;
+    // Google signale les adresses non confirmées : on ne s'y fie pas
+    const entry = profile.emails?.[0] as { value: string; verified?: boolean | string } | undefined;
+    const email = entry && String(entry.verified) !== 'false' ? entry.value : undefined;
     const name = profile.displayName || [profile.name?.givenName, profile.name?.familyName].filter(Boolean).join(' ');
     const photo = profile.photos?.[0]?.value;
     return {

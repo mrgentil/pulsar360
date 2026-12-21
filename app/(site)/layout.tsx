@@ -1,13 +1,12 @@
-
-import Footer from "@/components/Footer";
 import type { ReactNode } from "react";
-import Header from "@/components/Header";
+import Footer from "@/components/site/Footer";
+import Header from "@/components/site/Header";
 
 export default function SiteLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <Header />
-      {children}
+      <main>{children}</main>
       <Footer />
     </>
   );

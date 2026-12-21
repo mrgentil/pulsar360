@@ -1,142 +1,125 @@
-import { Body, Controller, Get, HttpCode, Post, Query, Req, Res, UseGuards, Put, Param, BadRequestException } from '@nestjs/common';
-import { AuthService } from './auth.service';
-import { RegisterDto } from './dto/register.dto';
-import { LoginDto } from './dto/login.dto';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
+import { CurrentUser, type AuthUser } from '../common/current-user';
+import { AuthService, type OAuthProfile } from './auth.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { LoginDto } from './dto/login.dto';
+import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtRolesGuard } from './jwt-roles.guard';
-import { Roles } from './roles.decorator';
-import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from './jwt.guard';
-import { PrismaService } from '../prisma.service';
-import { AuthGuard } from '@nestjs/passport';
-import type { Response } from 'express';
+import { Roles } from './roles.decorator';
+
+const perMinute = (limit: number) => Throttle({ default: { limit, ttl: 60_000 } });
 
 @Controller('auth')
 export class AuthController {
-  constructor(private auth: AuthService, private prisma: PrismaService) {}
+  constructor(private auth: AuthService) {}
 
-  @Throttle({ default: { limit: 3, ttl: 60 } })
+  @perMinute(5)
   @Post('register')
-  async register(@Body() dto: RegisterDto) {
+  register(@Body() dto: RegisterDto) {
     return this.auth.register(dto);
   }
 
+  @perMinute(10)
   @HttpCode(200)
   @Post('login')
-  async login(@Body() dto: LoginDto) {
+  login(@Body() dto: LoginDto) {
     return this.auth.login(dto);
   }
 
+  @perMinute(20)
   @Get('verify-email')
-  async verifyEmail(@Query('token') token: string) {
-    return this.auth.verifyEmail(token);
+  verifyEmail(@Query('token') token: string) {
+    return this.auth.verifyEmail(String(token ?? ''));
   }
 
-  @Throttle({ default: { limit: 3, ttl: 60 } })
+  @perMinute(3)
   @Post('resend')
-  async resend(@Body('email') email: string) {
-    return this.auth.resend(email);
+  resend(@Body() dto: ForgotPasswordDto) {
+    return this.auth.resend(dto.email);
   }
 
-  @Throttle({ default: { limit: 3, ttl: 60 } })
+  @perMinute(3)
   @Post('forgot-password')
-  async forgotPassword(@Body() dto: ForgotPasswordDto) {
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.auth.forgotPassword(dto.email);
   }
 
+  @perMinute(10)
   @HttpCode(200)
   @Post('reset-password')
-  async resetPassword(@Body() dto: ResetPasswordDto) {
+  resetPassword(@Body() dto: ResetPasswordDto) {
     return this.auth.resetPassword(dto.token, dto.password);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
-  async me(@Req() req: any) {
-    const userId: string | undefined = req.user?.id;
-    if (!userId) return null;
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, email: true, name: true, role: true, isEmailVerified: true, avatarUrl: true },
-    });
-    return { user };
+  me(@CurrentUser() user: AuthUser) {
+    return this.auth.me(user.id);
   }
 
-  // Google OAuth
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  @Post('logout')
+  logout(@CurrentUser() user: AuthUser) {
+    return this.auth.logout(user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  @Post('refresh')
+  refresh(@CurrentUser() user: AuthUser) {
+    return this.auth.refresh(user);
+  }
+
   @Get('google')
   @UseGuards(AuthGuard('google'))
-  async googleAuth() { /* redirection vers Google */ }
+  googleAuth() {
+    /* redirection vers Google */
+  }
 
   @Get('google/callback')
   @UseGuards(AuthGuard('google'))
-  async googleCallback(@Req() req: any, @Res() res: Response) {
-    const data = req.user as { email?: string; name?: string; avatarUrl?: string; providerId: string; provider: 'google' };
-    const result = await this.auth.oauthLogin({
-      email: data.email || null,
-      name: data.name || null,
-      avatarUrl: data.avatarUrl || null,
-      provider: 'google',
-      providerId: data.providerId,
-    });
-    const front = process.env.FRONT_BASE_URL || 'http://localhost:3000';
-    const url = `${front.replace(/\/$/, '')}/auth/social/callback?token=${encodeURIComponent(result.token)}`;
-    return res.redirect(url);
+  googleCallback(@Req() req: { user: OAuthProfile }, @Res() res: Response) {
+    return this.finishOAuth(req.user, res);
   }
 
-  // Facebook OAuth
   @Get('facebook')
   @UseGuards(AuthGuard('facebook'))
-  async facebookAuth() { /* redirection vers Facebook */ }
+  facebookAuth() {
+    /* redirection vers Facebook */
+  }
 
   @Get('facebook/callback')
   @UseGuards(AuthGuard('facebook'))
-  async facebookCallback(@Req() req: any, @Res() res: Response) {
-    const data = req.user as { email?: string; name?: string; avatarUrl?: string; providerId: string; provider: 'facebook' };
-    const result = await this.auth.oauthLogin({
-      email: data.email || null,
-      name: data.name || null,
-      avatarUrl: data.avatarUrl || null,
-      provider: 'facebook',
-      providerId: data.providerId,
-    });
-    const front = process.env.FRONT_BASE_URL || 'http://localhost:3000';
-    const url = `${front.replace(/\/$/, '')}/auth/social/callback?token=${encodeURIComponent(result.token)}`;
-    return res.redirect(url);
+  facebookCallback(@Req() req: { user: OAuthProfile }, @Res() res: Response) {
+    return this.finishOAuth(req.user, res);
   }
 
-  // Gestion des utilisateurs et rôles
+  private async finishOAuth(profile: OAuthProfile, res: Response) {
+    const token = await this.auth.oauthLogin(profile);
+    const front = (process.env.FRONT_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
+    // Après le # : le navigateur ne l'envoie ni au serveur, ni aux journaux, ni aux sites suivants
+    return res.redirect(`${front}/auth/social/callback#token=${encodeURIComponent(token)}`);
+  }
+
+  // Administration de la plateforme. Le rôle OWNER d'un utilisateur est celui de la plateforme,
+  // à ne pas confondre avec son rôle dans une marque (Member.role).
   @Get('users')
   @UseGuards(JwtRolesGuard)
-  @Roles('OWNER', 'ADMIN')
-  async getAllUsers(@Req() req: any) {
-    return this.auth.getAllUsers(req.user.id);
+  @Roles('OWNER')
+  getAllUsers() {
+    return this.auth.getAllUsers();
   }
 
   @Put('users/:id/role')
   @UseGuards(JwtRolesGuard)
   @Roles('OWNER')
-  async updateUserRole(@Req() req: any, @Param('id') userId: string, @Body('role') role: string) {
-    return this.auth.updateUserRole(req.user.id, userId, role);
-  }
-
-  @Post('logout')
-  @UseGuards(JwtAuthGuard)
-  async logout(@Req() req: any) {
-    const jti = req.user?.jti;
-    if (!jti) {
-      throw new BadRequestException('Token invalide');
-    }
-    return this.auth.logout(req.user.id, jti);
-  }
-
-  @Post('refresh')
-  @UseGuards(JwtAuthGuard)
-  async refresh(@Req() req: any) {
-    const { jti, id, email } = req.user;
-    if (!jti || !id || !email) {
-      throw new BadRequestException('Token invalide');
-    }
-    return this.auth.refreshToken(jti, id, email);
+  updateUserRole(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body('role') role: string) {
+    return this.auth.updateUserRole(user.id, id, role);
   }
 }

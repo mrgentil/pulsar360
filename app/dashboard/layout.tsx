@@ -1,16 +1,14 @@
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import { SessionProvider } from "@/components/app/Session";
+import Shell from "@/components/app/Shell";
 
-import Footer from "@/components/dashboard/Footer"
-import type { ReactNode } from "react"
-import TopBarSimple from "@/components/dashboard/TopBarSimple"
-import SideBar from "@/components/dashboard/SideBar"
+export const metadata: Metadata = { title: "Mon espace", robots: { index: false } };
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
-    return (
-        <div id="layout-wrapper">
-            <TopBarSimple />
-            <SideBar />
-            {children}
-            <Footer />
-        </div>
-    )
+  return (
+    <SessionProvider>
+      <Shell>{children}</Shell>
+    </SessionProvider>
+  );
 }
