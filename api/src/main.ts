@@ -1,45 +1,41 @@
 import 'dotenv/config';
-import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { UPLOAD_DIR } from './media/media.service';
+
+function checkJwtSecret() {
+  const secret = process.env.JWT_SECRET ?? '';
+  if (secret.length >= 32) return;
+  const message = 'JWT_SECRET doit faire au moins 32 caractères aléatoires.';
+  if (!secret || process.env.NODE_ENV === 'production') throw new Error(message);
+  Logger.warn(`${message} Accepté en développement, refusé en production.`, 'Bootstrap');
+}
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  checkJwtSecret();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.setGlobalPrefix('api');
-  // Validation globale des DTO
-  app.useGlobalPipes(new ValidationPipe({
-    whitelist: true,
-    transform: true,
-    forbidNonWhitelisted: true,
-  }));
-  // Active CORS pour le front (supporte plusieurs origines via liste séparée par des virgules)
-  const corsEnv = process.env.CORS_ORIGIN ?? '';
-  const allowedOrigins = corsEnv
+
+  // Derrière un proxy (Nginx, Cloudflare), indiquer combien il y en a : TRUST_PROXY=1
+  const proxies = Number(process.env.TRUST_PROXY ?? 0);
+  if (proxies > 0) app.set('trust proxy', proxies);
+
+  // Les images sont affichées par le site, qui est sur une autre origine
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  app.useStaticAssets(UPLOAD_DIR, { prefix: '/api/media/', index: false, dotfiles: 'deny', maxAge: '30d' });
+
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
+
+  const origins = (process.env.CORS_ORIGIN || process.env.FRONT_BASE_URL || 'http://localhost:3000')
     .split(',')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+    .map((s) => s.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+  app.enableCors({ origin: origins, credentials: true });
 
-  app.enableCors({
-    origin:
-      allowedOrigins.length === 0
-        ? true // si non défini, autorise tout en dev
-        : (origin, callback) => {
-            // autorise requêtes sans origine (curl, Postman)
-            if (!origin) return callback(null, true);
-            if (allowedOrigins.includes(origin)) return callback(null, true);
-            return callback(new Error('Not allowed by CORS'), false);
-          },
-    credentials: true,
-  });
-  if (allowedOrigins.length === 0) {
-    Logger.log('CORS origin: ANY', 'Bootstrap');
-  } else {
-    Logger.log(`CORS origin: ${allowedOrigins.join(', ')}`, 'Bootstrap');
-  }
-
-  const port = Number(process.env.PORT ?? 3001);
-  await app.listen(port);
-  const url = await app.getUrl();
-  Logger.log(`API en écoute: ${url} (prefix: /api)`, 'Bootstrap');
+  await app.listen(Number(process.env.PORT ?? 3001));
+  Logger.log(`API en écoute : ${await app.getUrl()}/api (site autorisé : ${origins.join(', ')})`, 'Bootstrap');
 }
 bootstrap();

@@ -1,0 +1,110 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { CalendarDays, FileText, House, LogOut, Menu, Store, Users, X } from "lucide-react";
+import Logo from "@/components/Logo";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import BrandMark from "./BrandMark";
+import { useSession } from "./Session";
+
+const NAV = [
+  { href: "/dashboard", label: "Tableau de bord", icon: House },
+  { href: "/dashboard/calendar", label: "Calendrier", icon: CalendarDays },
+  { href: "/dashboard/contents", label: "Contenus", icon: FileText },
+  { href: "/dashboard/brands", label: "Marques", icon: Store },
+  { href: "/dashboard/team", label: "Équipe", icon: Users },
+];
+
+export default function Shell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { user, brands, current, selectBrand, signOut } = useSession();
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [pathname]);
+
+  return (
+    <div className="min-h-dvh bg-paper lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
+      <aside className="border-b bg-white px-4 py-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r lg:py-6">
+        <div className="flex items-center justify-between lg:px-2">
+          <Link href="/dashboard">
+            <Logo />
+          </Link>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="lg:hidden"
+            aria-expanded={open}
+            aria-controls="menu"
+            aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+          </Button>
+        </div>
+
+        <div id="menu" className={cn("grow flex-col gap-6 pt-6 lg:flex", open ? "flex" : "hidden")}>
+          {current && (
+            <div className="relative flex min-h-13 items-center gap-3 rounded-[10px] bg-paper px-3">
+              <BrandMark brand={current} />
+              {brands.length > 1 ? (
+                <select
+                  aria-label="Marque affichée"
+                  value={current.id}
+                  onChange={(e) => selectBrand(e.target.value)}
+                  className="min-h-13 w-full min-w-0 truncate rounded-[10px] bg-transparent font-semibold"
+                >
+                  {brands.map((brand) => (
+                    <option key={brand.id} value={brand.id}>
+                      {brand.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="truncate font-semibold">{current.name}</span>
+              )}
+            </div>
+          )}
+
+          <nav aria-label="Application" className="flex flex-col gap-0.5">
+            {NAV.map(({ href, label, icon: Icon }) => {
+              const active = href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-11 items-center gap-3 rounded-lg px-3 transition-colors",
+                    active ? "bg-night font-semibold text-white" : "text-soft hover:bg-paper hover:text-ink"
+                  )}
+                >
+                  <Icon aria-hidden="true" className="size-[18px]" strokeWidth={1.6} />
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="mt-auto border-t pt-4">
+            <div className="px-3 pb-2">
+              <p className="truncate font-semibold">{user.name || user.email}</p>
+              {user.name && <p className="truncate text-sm text-muted">{user.email}</p>}
+            </div>
+            <button
+              type="button"
+              onClick={signOut}
+              className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-soft transition-colors hover:bg-paper hover:text-ink"
+            >
+              <LogOut aria-hidden="true" className="size-[18px]" strokeWidth={1.6} />
+              Se déconnecter
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <main className="mx-auto flex w-full min-w-0 max-w-[1400px] flex-col gap-6 px-4 py-6 sm:p-8">{children}</main>
+    </div>
+  );
+}

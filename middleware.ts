@@ -1,36 +1,24 @@
-import { NextResponse } from 'next/server'
-import type { NextRequest } from 'next/server'
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 export function middleware(req: NextRequest) {
-  const token = req.cookies.get('token')?.value
-  const { pathname } = req.nextUrl
+  const token = req.cookies.get("token")?.value;
+  const { pathname } = req.nextUrl;
 
-  // Redirige vers l'accueil si déjà connecté et on visite /login ou /register
-  if (pathname === '/login' || pathname === '/register') {
-    if (token) {
-      const url = new URL('/', req.url)
-      return NextResponse.redirect(url)
-    }
-    return NextResponse.next()
+  // Déjà connecté : la connexion et l'inscription mènent au tableau de bord
+  if (pathname === "/login" || pathname === "/register") {
+    return token ? NextResponse.redirect(new URL("/dashboard", req.url)) : NextResponse.next();
   }
 
-  // Protège les sections privées (voir matcher ci-dessous)
   if (!token) {
-    const url = new URL('/login', req.url)
-    url.searchParams.set('next', pathname)
-    return NextResponse.redirect(url)
+    const url = new URL("/login", req.url);
+    url.searchParams.set("next", pathname);
+    return NextResponse.redirect(url);
   }
 
-  return NextResponse.next()
+  return NextResponse.next();
 }
 
-// Adapte les zones protégées ici
 export const config = {
-  matcher: [
-    '/app/:path*',
-    '/dashboard/:path*',
-    '/login',
-    '/register',
-  ],
-}
-
+  matcher: ["/dashboard/:path*", "/login", "/register"],
+};

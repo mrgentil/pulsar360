@@ -53,6 +53,8 @@ model User {
   isEmailVerified Boolean  @default(false)
   provider        String?
   providerId      String?
+  // Les sessions ouvertes avant cette date sont refusées
+  passwordChangedAt DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -161,14 +163,18 @@ model Content {
   scheduledAt DateTime?
   approvedBy  String?
   approvedAt  DateTime?
+  createdById String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
   brand   Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
   targets ContentChannel[]
   logs    PublishLog[]
+  events  ContentEvent[]
+  reviews ReviewLink[]
 
   @@index([brandId])
+  @@index([brandId, scheduledAt])
   @@index([status])
   @@index([createdAt])
 }
@@ -191,6 +197,37 @@ model ContentChannel {
 
   @@unique([contentId, channelId])
   @@index([status, scheduledAt])
+}
+
+// Historique lisible : qui a écrit, validé, corrigé, publié
+model ContentEvent {
+  id        String   @id @default(cuid())
+  contentId String
+  kind      String // created | edited | submitted | approved | returned | published | unpublished
+  actorId   String? // vide quand la décision vient d'un lien de validation
+  actorName String
+  note      String?
+  createdAt DateTime @default(now())
+
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@index([contentId, createdAt])
+}
+
+// Lien envoyé au client pour valider sans compte
+model ReviewLink {
+  id        String    @id @default(cuid())
+  contentId String
+  tokenHash String    @unique
+  expiresAt DateTime
+  decision  String? // approved | returned
+  decidedBy String?
+  decidedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@index([contentId])
 }
 
 model PublishLog {
@@ -237,6 +274,8 @@ model VerificationToken {
   token     String    @unique
   expiresAt DateTime
   usedAt    DateTime?
+  // verify | reset : un lien d'activation ne doit pas changer un mot de passe
+  purpose   String    @default("verify")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

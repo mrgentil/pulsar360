@@ -1,106 +1,68 @@
-"use client"
-import { useState } from 'react'
-import { forgotPassword } from '@/lib/auth'
-import { toast } from 'react-hot-toast'
+"use client";
+
+import Link from "next/link";
+import { useState, type FormEvent } from "react";
+import AuthLayout from "@/components/site/AuthLayout";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { errorMessage } from "@/lib/api";
+import { forgotPassword } from "@/lib/auth";
 
 export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [sent, setSent] = useState(false)
+  const [email, setEmail] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setLoading(true)
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
     try {
-      const res = await forgotPassword(email)
-      toast.success(res?.message || "Si un compte existe, un e-mail de récupération a été envoyé.")
-      setSent(true)
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Erreur lors de l'envoi")
+      await forgotPassword(email.trim());
+      setSent(true);
+    } catch (err) {
+      setError(errorMessage(err, "Le lien n’a pas pu être envoyé. Réessayez."));
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
   if (sent) {
     return (
-      <div className="full_bg">
-        <div className="container">
-          <section className="signup_section">
-            <div className="top_part">
-              <a href="/login" className="back_btn">
-                <i className="icofont-arrow-left" /> Retour à la connexion
-              </a>
-              <a className="navbar-brand" href="#">
-                <img src="/images/footer_logo.png" alt="image" />
-              </a>
-            </div>
-            <div className="signup_form">
-              <div className="section_title">
-                <h2><span>Email</span> envoyé</h2>
-                <p>
-                  Si un compte existe avec cette adresse email, vous recevrez un lien de récupération dans quelques minutes.
-                </p>
-                <p>
-                  Vérifiez votre boîte mail et vos spams.
-                </p>
-              </div>
-              <div className="form-group">
-                <a href="/login" className="btn puprple_btn">
-                  Retour à la connexion
-                </a>
-              </div>
-            </div>
-          </section>
-        </div>
-      </div>
-    )
+      <AuthLayout
+        title="Vérifiez vos e-mails"
+        intro="Si un compte existe avec cette adresse, vous allez recevoir un lien valable une heure. Pensez à regarder dans les indésirables."
+      >
+        <Button asChild>
+          <Link href="/login">Retour à la connexion</Link>
+        </Button>
+      </AuthLayout>
+    );
   }
 
   return (
-    <div className="full_bg">
-      <div className="container">
-        <section className="signup_section">
-          <div className="top_part">
-            <a href="/login" className="back_btn">
-              <i className="icofont-arrow-left" /> Retour à la connexion
-            </a>
-            <a className="navbar-brand" href="#">
-              <img src="/images/footer_logo.png" alt="image" />
-            </a>
-          </div>
-          <div className="signup_form">
-            <div className="section_title">
-              <h2><span>Mot de passe</span> oublié</h2>
-              <p>
-                Entrez votre adresse email et nous vous enverrons un lien pour réinitialiser votre mot de passe.
-              </p>
-            </div>
-            <form onSubmit={onSubmit}>
-              <div className="form-group">
-                <input 
-                  value={email} 
-                  onChange={e => setEmail(e.target.value)} 
-                  type="email" 
-                  className="form-control" 
-                  placeholder="Votre adresse email" 
-                  required 
-                />
-              </div>
-              <div className="form-group">
-                <button className="btn puprple_btn" type="submit" disabled={loading}>
-                  {loading ? 'Envoi en cours...' : 'Envoyer le lien'}
-                </button>
-              </div>
-            </form>
-            <div className="or_option">
-              <p>
-                Vous vous souvenez de votre mot de passe ? <a href="/login">Se connecter</a>
-              </p>
-            </div>
-          </div>
-        </section>
-      </div>
-    </div>
-  )
+    <AuthLayout title="Mot de passe oublié" intro="Indiquez votre adresse, nous vous envoyons un lien pour en choisir un nouveau.">
+      <form onSubmit={onSubmit} className="flex flex-col gap-5">
+        <Field id="email" label="E-mail" error={error}>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            required
+            aria-describedby="email-note"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </Field>
+        <Button type="submit" disabled={loading}>
+          {loading ? "Envoi en cours" : "Envoyer le lien"}
+        </Button>
+      </form>
+      <Link href="/login" className="self-start underline underline-offset-3">
+        Retour à la connexion
+      </Link>
+    </AuthLayout>
+  );
 }

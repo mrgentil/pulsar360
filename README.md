@@ -1,168 +1,65 @@
-# Pulsar360 - Marketing Digital Studio
+# Pulsar360
 
-Une plateforme SaaS moderne de marketing digital pour optimiser vos campagnes sur les réseaux sociaux.
+Toutes les publications de vos marques sur un seul cadran : Instagram, Facebook, WhatsApp, e-mail et SMS.
 
-## 🚀 Fonctionnalités
+- **Front** : Next.js 15, TypeScript, Tailwind CSS 4 (à la racine)
+- **API** : NestJS, Prisma, PostgreSQL (dans `api/`)
 
-- **Dashboard** - Vue d'ensemble avec KPIs et métriques de performance
-- **Planner** - Planification de contenu avec calendrier et drag & drop
-- **Composer** - Éditeur de contenu avec prévisualisation multi-canaux
-- **Assets** - Gestion des médias et brand kit
-- **Inbox** - Gestion des messages et commentaires
-- **Analytics** - Analyses détaillées avec graphiques interactifs
-- **Settings** - Configuration complète du compte et des équipes
+## Lancer le projet
 
-## 🛠️ Stack Technique
-
-- **Frontend**: Next.js 15+ (App Router), TypeScript, Tailwind CSS
-- **UI Components**: shadcn/ui, Radix UI, Lucide React
-- **Charts**: Recharts
-- **Animations**: Framer Motion
-- **Backend**: NestJS, Prisma (dans le dossier `/api`)
-
-## 📦 Installation
-
-1. **Cloner le repository**
-   ```bash
-   git clone <repository-url>
-   cd pulsar360
-   ```
-
-2. **Installer les dépendances**
-   ```bash
-   npm install
-   ```
-
-3. **Configuration de l'environnement**
-   ```bash
-   cp env.example .env.local
-   ```
-   
-   Modifier `.env.local` avec vos variables d'environnement :
-   ```env
-   NEXT_PUBLIC_API_URL=http://localhost:3001
-   NEXTAUTH_URL=http://localhost:3000
-   NEXTAUTH_SECRET=your-secret-key
-   ```
-
-4. **Lancer le serveur de développement**
-   ```bash
-   npm run dev
-   ```
-
-5. **Ouvrir l'application**
-   Naviguer vers [http://localhost:3000](http://localhost:3000)
-
-## 🏗️ Structure du Projet
-
-```
-pulsar360/
-├── app/                    # Next.js App Router
-│   ├── (pulsar)/          # Groupe de routes pour l'app principale
-│   │   ├── dashboard/     # Page tableau de bord
-│   │   ├── planner/       # Page planificateur
-│   │   ├── composer/      # Page éditeur de contenu
-│   │   ├── assets/        # Page gestion des médias
-│   │   ├── inbox/         # Page messagerie
-│   │   ├── analytics/     # Page analytics
-│   │   └── settings/      # Page paramètres
-│   ├── login/             # Page de connexion
-│   ├── register/          # Page d'inscription
-│   ├── layout.tsx         # Layout racine
-│   └── globals.css        # Styles globaux
-├── components/            # Composants React
-│   ├── ui/               # Composants UI de base
-│   └── layout/           # Composants de layout
-├── lib/                  # Utilitaires et helpers
-├── api/                  # Backend NestJS/Prisma
-└── public/               # Assets statiques
-```
-
-## 🎨 Design System
-
-### Couleurs Principales
-- **Primary**: `#111827` (Bleu foncé)
-- **Accent**: `#7C3AED` (Violet Pulsar360)
-- **Success**: `#10B981` (Vert)
-- **Warning**: `#F59E0B` (Orange)
-- **Danger**: `#EF4444` (Rouge)
-
-### Couleurs Réseaux Sociaux
-- Facebook: `#1877F2`
-- Instagram: `#E4405F`
-- Twitter: `#1DA1F2`
-- LinkedIn: `#0A66C2`
-- YouTube: `#FF0000`
-- TikTok: `#000000`
-
-### Typographie
-- **Font**: Inter (Google Fonts)
-- **Fallback**: system-ui, sans-serif
-
-## 🔧 Scripts Disponibles
+API, dans un premier terminal (le fichier `api/.env` doit être rempli) :
 
 ```bash
-# Développement
-npm run dev          # Lancer le serveur de développement
-
-# Production
-npm run build        # Construire l'application
-npm run start        # Lancer l'application en production
-
-# Qualité du code
-npm run lint         # Linter ESLint
-npm run type-check   # Vérification TypeScript
+cd api
+npm install
+npx prisma db push
+npm run seed:admin   # crée le compte administrateur et affiche son mot de passe
+npm run start:dev    # http://localhost:3001/api/health
 ```
 
-## 📱 Pages Disponibles
+Front, dans un second terminal :
 
-### Authentification
-- `/login` - Connexion utilisateur
-- `/register` - Inscription utilisateur
+```bash
+npm install
+npm run dev          # http://localhost:3000
+```
 
-### Application Principale
-- `/dashboard` - Tableau de bord avec KPIs
-- `/planner` - Planificateur de contenu
-- `/composer` - Éditeur de contenu multi-canaux
-- `/assets` - Gestion des médias et brand kit
-- `/inbox` - Messagerie et commentaires
-- `/analytics` - Analyses et métriques
-- `/settings` - Paramètres et configuration
+`env.example` liste les variables du front. Sans `.env.local`, il cherche l'API sur `http://localhost:3001/api`.
 
-## 🔐 Authentification
+## Vérifier avant de livrer
 
-L'authentification est configurée mais nécessite l'intégration avec le backend API :
-- JWT tokens pour l'authentification
-- Routes protégées avec middleware
-- Gestion des sessions utilisateur
+```bash
+npm run type-check
+npm run lint
+npm run build
+```
 
-## 🎯 Prochaines Étapes
+## Ce qui existe
 
-1. **Intégration API** - Connecter avec le backend NestJS
-2. **Authentification** - Implémenter la logique d'auth complète
-3. **Command Palette** - Ajouter la palette de commandes (⌘K)
-4. **Collaboration Live** - Avatars de présence en temps réel
-5. **Tests** - Ajouter les tests unitaires et e2e
-6. **Animations** - Améliorer les micro-interactions
+| Partie | État |
+|---|---|
+| Comptes, connexion, mot de passe oublié | Fait |
+| Marques, équipe et rôles, canaux | Fait |
+| Contenus, versions par canal, images, calendrier, cadran | Fait |
+| Validation par lien, sans compte pour le client | Fait |
+| Publication | À la main, notée dans l'outil. L'envoi automatique reste à faire |
+| Statistiques, paiement des forfaits | À faire |
 
-## 🤝 Contribution
+## Le circuit d'un contenu
 
-1. Fork le projet
-2. Créer une branche feature (`git checkout -b feature/AmazingFeature`)
-3. Commit les changements (`git commit -m 'Add some AmazingFeature'`)
-4. Push vers la branche (`git push origin feature/AmazingFeature`)
-5. Ouvrir une Pull Request
+`Brouillon → À valider → Validé → Publié`
 
-## 📄 Licence
+- Toute modification ramène au brouillon et annule l'accord et le lien envoyés.
+- Le client répond sur `/valider/<jeton>`. Le lien dure 7 jours et seul son hachage est en base.
+- Les dates sont enregistrées en temps universel et affichées à l'heure de la marque.
 
-Ce projet est sous licence MIT. Voir le fichier `LICENSE` pour plus de détails.
+## Repères dans le code
 
-## 🆘 Support
-
-Pour toute question ou problème :
-- Créer une issue sur GitHub
-- Contacter l'équipe Pulsar360
-
----
-
-**Pulsar360** - Propulsez votre marketing digital vers de nouveaux horizons 🚀
+- `components/Dial.tsx` : le cadran. Il reçoit les publications du jour et l'heure de la marque.
+- `components/contents/` : éditeur, validation, publication, historique.
+- `lib/time.ts` : conversions entre l'heure de la marque et le temps universel.
+- `api/src/contents/contents.service.ts` : les règles du circuit de validation.
+- `components/app/` : l'espace connecté (session, menu).
+- `components/site/` : les pages publiques et la connexion.
+- `app/globals.css` : les couleurs, tirées du logo.
+- `lib/labels.ts` : noms des rôles, des canaux et des fuseaux.

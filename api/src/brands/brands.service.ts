@@ -4,7 +4,17 @@ import { PrismaService } from '../prisma.service';
 import { CreateBrandDto, UpdateBrandDto } from './dto/create-brand.dto';
 import { AddMemberDto, UpdateMemberRoleDto } from './dto/member.dto';
 import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
-import { Role, ChannelType } from '@prisma/client';
+import { Role } from '@prisma/client';
+
+// Jamais accessToken ni refreshToken : ils ne sortent pas de l'API
+const CHANNEL_PUBLIC = {
+    id: true,
+    type: true,
+    provider: true,
+    status: true,
+    createdAt: true,
+    updatedAt: true,
+} as const;
 
 @Injectable()
 export class BrandsService {
@@ -12,7 +22,7 @@ export class BrandsService {
 
     async create(userId: string, dto: CreateBrandDto) {
         const exists = await this.prisma.brand.findUnique({ where: { slug: dto.slug } });
-        if (exists) throw new ForbiddenException('Slug déjà pris');
+        if (exists) throw new BadRequestException('Cet identifiant est déjà pris');
 
         return this.prisma.brand.create({
             data: {
@@ -34,7 +44,7 @@ export class BrandsService {
             include: {
                 owner: { select: { id: true, name: true, email: true } },
                 members: { include: { user: { select: { id: true, name: true, email: true } } } },
-                channels: true,
+                channels: { select: CHANNEL_PUBLIC },
                 _count: { select: { members: true, channels: true, contents: true, media: true } }
             },
         });
@@ -68,16 +78,7 @@ export class BrandsService {
                     },
                     orderBy: { role: 'asc' }
                 },
-                channels: {
-                    select: {
-                        id: true,
-                        type: true,
-                        provider: true,
-                        status: true,
-                        createdAt: true,
-                        updatedAt: true
-                    }
-                },
+                channels: { select: CHANNEL_PUBLIC },
                 _count: { select: { members: true, channels: true, contents: true, media: true } }
             },
         });
@@ -100,7 +101,7 @@ export class BrandsService {
             include: {
                 owner: { select: { id: true, name: true, email: true } },
                 members: { include: { user: { select: { id: true, name: true, email: true } } } },
-                channels: true,
+                channels: { select: CHANNEL_PUBLIC },
                 _count: { select: { members: true, channels: true, contents: true, media: true } }
             },
         });
@@ -127,10 +128,12 @@ export class BrandsService {
             throw new ForbiddenException('Permissions insuffisantes pour ajouter des membres');
         }
 
+        this.assertAssignable(dto.role);
+
         // Vérifier que l'utilisateur à ajouter existe
-        const userToAdd = await this.prisma.user.findUnique({ where: { email: dto.email } });
+        const userToAdd = await this.prisma.user.findUnique({ where: { email: dto.email.trim().toLowerCase() } });
         if (!userToAdd) {
-            throw new NotFoundException('Utilisateur introuvable avec cet email');
+            throw new NotFoundException('Aucun compte Pulsar360 avec cette adresse');
         }
 
         // Vérifier qu'il n'est pas déjà membre
@@ -160,6 +163,8 @@ export class BrandsService {
         if (member.role !== Role.OWNER && member.role !== Role.ADMIN) {
             throw new ForbiddenException('Permissions insuffisantes pour modifier les rôles');
         }
+
+        this.assertAssignable(dto.role);
 
         const targetMember = await this.prisma.member.findUnique({ where: { id: memberId } });
         if (!targetMember || targetMember.brandId !== brandId) {
@@ -225,7 +230,8 @@ export class BrandsService {
                 type: dto.type,
                 provider: dto.provider,
                 meta: dto.config || {}
-            }
+            },
+            select: CHANNEL_PUBLIC,
         });
     }
 
@@ -249,7 +255,8 @@ export class BrandsService {
             data: {
                 status: dto.status,
                 meta: dto.meta ? { ...channel.meta as object, ...dto.meta } : channel.meta || undefined
-            }
+            },
+            select: CHANNEL_PUBLIC,
         });
     }
 
@@ -270,6 +277,13 @@ export class BrandsService {
 
         await this.prisma.channel.delete({ where: { id: channelId } });
         return { message: 'Canal supprimé avec succès' };
+    }
+
+    /** Une marque a un seul propriétaire : ce rôle ne se donne pas par simple modification. */
+    private assertAssignable(role: Role) {
+        if (role === Role.OWNER) {
+            throw new ForbiddenException('Le rôle de propriétaire ne peut pas être attribué');
+        }
     }
 
     async assertMember(userId: string, brandId: string) {

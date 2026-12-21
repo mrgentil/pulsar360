@@ -1,356 +1,217 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { PrismaService } from '../prisma.service';
+import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { RegisterDto } from './dto/register.dto';
-import { LoginDto } from './dto/login.dto';
+import { Prisma, Role } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { randomBytes } from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
-import { Prisma } from '@prisma/client';
+import type { AuthUser } from '../common/current-user';
+import { hashToken, newToken } from '../common/tokens';
 import { MailerService } from '../mailer/mailer.service';
-import { verifyEmailTemplate } from '../mailer/templates/verify-email';
 import { resetPasswordTemplate } from '../mailer/templates/reset-password';
+import { verifyEmailTemplate } from '../mailer/templates/verify-email';
+import { PrismaService } from '../prisma.service';
+import { LoginDto } from './dto/login.dto';
+import { RegisterDto } from './dto/register.dto';
+
+export type OAuthProfile = {
+  provider: 'google' | 'facebook';
+  providerId: string;
+  email?: string;
+  name?: string;
+  avatarUrl?: string;
+};
+
+type Purpose = 'verify' | 'reset';
+const MINUTE = 60_000;
+const LIFETIME: Record<Purpose, number> = { verify: 30 * MINUTE, reset: 60 * MINUTE };
+const PUBLIC = { id: true, email: true, name: true, role: true, isEmailVerified: true, avatarUrl: true } as const;
+
+const hashPassword = (password: string) => argon2.hash(password, { type: argon2.argon2id });
+const randomPassword = () => hashPassword(randomBytes(32).toString('hex'));
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private prisma: PrismaService,
     private jwt: JwtService,
     private mailer: MailerService,
   ) {}
 
-  private sign(sub: string, email: string, jti?: string) {
-    const payload = { sub, email, jti: jti || uuidv4() };
-    return this.jwt.sign(payload);
+  private sign(user: { id: string; email: string }) {
+    return this.jwt.sign({ sub: user.id, email: user.email, jti: uuidv4() });
   }
 
-  async isTokenRevoked(jti: string): Promise<boolean> {
-    const revokedToken = await this.prisma.revokedToken.findUnique({
-      where: { jti },
-    });
-    return !!revokedToken;
+  private frontUrl(path: string) {
+    return `${(process.env.FRONT_BASE_URL || 'http://localhost:3000').replace(/\/$/, '')}${path}`;
   }
 
-  async oauthLogin(params: { email?: string | null; name?: string | null; avatarUrl?: string | null; provider: 'google' | 'facebook'; providerId: string }) {
-    const email = params.email?.toLowerCase().trim();
-    if (!email) {
-      throw new BadRequestException(`Impossible d'obtenir l'e-mail depuis ${params.provider}`);
-    }
-
-    const publicSelect = { id: true, email: true, name: true, role: true, isEmailVerified: true, avatarUrl: true } as const;
-    let user = await this.prisma.user.findUnique({ where: { email }, select: publicSelect });
-    if (!user) {
-      // Crée l'utilisateur avec un mot de passe aléatoire et email vérifié
-      const password = randomBytes(24).toString('hex');
-      user = await this.prisma.user.create({
-        data: {
-          email,
-          name: params.name || null,
-          password,
-          role: 'EDITOR' as any,
-          isEmailVerified: true,
-          avatarUrl: params.avatarUrl || null,
-          provider: params.provider,
-          providerId: params.providerId,
-        },
-        select: publicSelect,
-      });
-    } else {
-      // Associe/actualise le provider et l'avatar si fourni
-      await this.prisma.user.update({
-        where: { email },
-        data: { provider: params.provider, providerId: params.providerId, avatarUrl: params.avatarUrl || undefined },
-      });
-    }
-
-    if (!user) throw new BadRequestException('Connexion OAuth échouée');
-    const token = this.sign(user.id, user.email);
-    return { user, token };
+  /** Crée un lien à usage unique, et annule les précédents du même type. */
+  private async issueToken(userId: string, purpose: Purpose) {
+    const token = newToken();
+    await this.prisma.$transaction([
+      this.prisma.verificationToken.deleteMany({ where: { userId, purpose, usedAt: null } }),
+      this.prisma.verificationToken.create({
+        data: { userId, purpose, token: hashToken(token), expiresAt: new Date(Date.now() + LIFETIME[purpose]) },
+      }),
+    ]);
+    return token;
   }
 
-  private buildVerifyUrl(token: string) {
-    const baseFront = process.env.FRONT_BASE_URL; // si tu veux que le front gère l’activation
-    const baseApi = process.env.APP_BASE_URL;     // sinon, lien direct vers l’API
-    const path = `/auth/verify-email?token=${token}`;
+  /** Consomme un lien : deux clics simultanés ne passent pas deux fois. */
+  private async consumeToken(tx: Prisma.TransactionClient, token: string, purpose: Purpose) {
+    const where = { token: hashToken(token), purpose, usedAt: null, expiresAt: { gt: new Date() } };
+    const used = await tx.verificationToken.updateMany({ where, data: { usedAt: new Date() } });
+    if (used.count !== 1) throw new BadRequestException('Lien invalide ou expiré');
+    const { userId } = await tx.verificationToken.findUniqueOrThrow({ where: { token: where.token } });
+    return userId;
+  }
 
-    if (baseFront) return `${baseFront}${path}`;
-    if (baseApi)   return `${baseApi}${path}`;
-    const port = process.env.PORT || '3001';
-    return `http://localhost:${port}/api${path}`;
+  private async sendVerification(user: { id: string; email: string; name: string | null }) {
+    const token = await this.issueToken(user.id, 'verify');
+    await this.mailer.sendMail(
+      user.email,
+      'Activez votre compte Pulsar360',
+      verifyEmailTemplate({ name: user.name, verifyUrl: this.frontUrl(`/auth/verify-email?token=${token}`) }),
+    );
   }
 
   async register(dto: RegisterDto) {
-    const email = String(dto.email).trim().toLowerCase();
-    const passwordHash = await argon2.hash(dto.password, { type: argon2.argon2id });
-
-    let user;
+    // Même réponse que l'adresse soit déjà connue ou non
+    const answer = { ok: true, message: 'Vérifiez votre boîte mail pour activer votre compte.' };
+    const password = await hashPassword(dto.password);
+    let user: { id: string; email: string; name: string | null };
     try {
       user = await this.prisma.user.create({
-        data: {
-          email,
-          password: passwordHash,
-          name: dto.name?.trim() || null,
-          role: 'EDITOR' as any, // tu peux forcer OWNER si tu veux
-          isEmailVerified: false,
-        },
-        select: { id: true, email: true, name: true, role: true, isEmailVerified: true },
+        data: { email: dto.email, password, name: dto.name },
+        select: { id: true, email: true, name: true },
       });
-    } catch (e: any) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        // Anti-énumération : on répond de façon neutre
-        return { ok: true, message: 'Si un compte existe, un e-mail de vérification a été envoyé.' };
-      }
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return answer;
       throw e;
     }
-
-    // Crée un token unique, expirant dans 30 minutes
-    const token = randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
-
-    await this.prisma.verificationToken.create({
-      data: { userId: user.id, token, expiresAt },
-    });
-
-    const verifyUrl = this.buildVerifyUrl(token);
-    await this.mailer.sendMail(
-      user.email,
-      `Active ton compte Pulsar360`,
-      verifyEmailTemplate({ name: user.name, verifyUrl }),
-    );
-
-    // Réponse neutre 👇
-    return { ok: true, message: 'Vérifie ta boîte mail pour activer ton compte.' };
+    await this.sendVerification(user);
+    return answer;
   }
 
-  async resend(emailRaw: string) {
-    const email = String(emailRaw).trim().toLowerCase();
+  async resend(email: string) {
     const user = await this.prisma.user.findUnique({ where: { email } });
-    // Toujours réponse neutre
-    if (!user) return { ok: true, message: 'Si un compte existe, un e-mail a été envoyé.' };
-    if (user.isEmailVerified) return { ok: true, message: 'Compte déjà vérifié.' };
-
-    // Invalide les anciens tokens (optionnel)
-    await this.prisma.verificationToken.deleteMany({
-      where: { userId: user.id, usedAt: null },
-    });
-
-    const token = randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
-    await this.prisma.verificationToken.create({ data: { userId: user.id, token, expiresAt } });
-
-    const verifyUrl = this.buildVerifyUrl(token);
-    await this.mailer.sendMail(
-      user.email,
-      `Nouveau lien d’activation — Pulsar360`,
-      verifyEmailTemplate({ name: user.name, verifyUrl }),
-    );
-
-    return { ok: true, message: 'Si un compte existe, un e-mail a été envoyé.' };
+    if (user && !user.isEmailVerified) await this.sendVerification(user);
+    return { ok: true, message: 'Si un compte attend son activation, un e-mail vient de partir.' };
   }
 
   async verifyEmail(token: string) {
-    const record = await this.prisma.verificationToken.findUnique({ where: { token } });
-    if (!record || record.usedAt || record.expiresAt < new Date()) {
-      throw new BadRequestException('Lien invalide ou expiré');
-    }
-
     await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({ where: { id: record.userId }, data: { isEmailVerified: true } });
-      await tx.verificationToken.update({ where: { id: record.id }, data: { usedAt: new Date() } });
+      const id = await this.consumeToken(tx, token, 'verify');
+      await tx.user.update({ where: { id }, data: { isEmailVerified: true } });
     });
-
-    return { ok: true, message: 'E-mail vérifié. Tu peux te connecter.' };
+    return { ok: true, message: 'E-mail vérifié. Vous pouvez vous connecter.' };
   }
 
   async login(dto: LoginDto) {
-    const email = String(dto.email).trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user) throw new UnauthorizedException('Identifiants invalides');
-
-    const ok = await argon2.verify(user.password, dto.password);
-    if (!ok) throw new UnauthorizedException('Identifiants invalides');
-
+    const user = await this.prisma.user.findUnique({ where: { email: dto.email.trim().toLowerCase() } });
+    // Un ancien compte Google ou Facebook peut avoir un mot de passe illisible : c'est un refus, pas une panne
+    const ok = !!user && (await argon2.verify(user.password, dto.password).catch(() => false));
+    if (!user || !ok) throw new UnauthorizedException('E-mail ou mot de passe incorrect');
     if (!user.isEmailVerified) {
-      throw new UnauthorizedException('Compte non vérifié. Vérifie tes e-mails.');
+      throw new UnauthorizedException('Compte pas encore activé. Ouvrez le lien reçu par e-mail.');
     }
-
-    const payload = { id: user.id, email: user.email, name: user.name, role: user.role as any };
-    return { user: payload, token: this.sign(user.id, user.email) };
+    return { user: { id: user.id, email: user.email, name: user.name, role: user.role }, token: this.sign(user) };
   }
 
-  private buildResetUrl(token: string) {
-    const baseFront = process.env.FRONT_BASE_URL;
-    const path = `/auth/reset-password?token=${token}`;
-    
-    if (baseFront) return `${baseFront}${path}`;
-    const port = process.env.PORT || '3001';
-    return `http://localhost:3000${path}`;
-  }
-
-  async forgotPassword(emailRaw: string) {
-    const email = String(emailRaw).trim().toLowerCase();
+  async forgotPassword(email: string) {
     const user = await this.prisma.user.findUnique({ where: { email } });
-    
-    // Toujours réponse neutre pour éviter l'énumération d'emails
-    if (!user) {
-      return { ok: true, message: 'Si un compte existe, un e-mail de récupération a été envoyé.' };
+    if (user) {
+      const token = await this.issueToken(user.id, 'reset');
+      await this.mailer.sendMail(
+        user.email,
+        'Changer votre mot de passe Pulsar360',
+        resetPasswordTemplate({ name: user.name, resetUrl: this.frontUrl(`/auth/reset-password?token=${token}`) }),
+      );
     }
-
-    // Invalide les anciens tokens de reset
-    await this.prisma.verificationToken.deleteMany({
-      where: { userId: user.id, usedAt: null },
-    });
-
-    // Crée un nouveau token de reset, expirant dans 1 heure
-    const token = randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 heure
-
-    await this.prisma.verificationToken.create({
-      data: { userId: user.id, token, expiresAt },
-    });
-
-    const resetUrl = this.buildResetUrl(token);
-    await this.mailer.sendMail(
-      user.email,
-      'Réinitialisation de mot de passe - Pulsar360',
-      resetPasswordTemplate({ name: user.name, resetUrl }),
-    );
-
-    return { ok: true, message: 'Si un compte existe, un e-mail de récupération a été envoyé.' };
+    return { ok: true, message: 'Si un compte existe, un e-mail vient de partir.' };
   }
 
   async resetPassword(token: string, newPassword: string) {
-    const record = await this.prisma.verificationToken.findUnique({ where: { token } });
-    if (!record || record.usedAt || record.expiresAt < new Date()) {
-      throw new BadRequestException('Lien invalide ou expiré');
-    }
-
-    const passwordHash = await argon2.hash(newPassword, { type: argon2.argon2id });
-
+    const password = await hashPassword(newPassword);
     await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: record.userId },
-        data: { password: passwordHash },
-      });
-      await tx.verificationToken.update({
-        where: { id: record.id },
-        data: { usedAt: new Date() },
-      });
+      const id = await this.consumeToken(tx, token, 'reset');
+      // Le lien prouve l'accès à la boîte mail. Toutes les sessions ouvertes sont fermées.
+      await tx.user.update({ where: { id }, data: { password, isEmailVerified: true, passwordChangedAt: new Date() } });
     });
-
-    return { ok: true, message: 'Mot de passe réinitialisé avec succès.' };
+    return { ok: true, message: 'Mot de passe changé.' };
   }
 
-  async getAllUsers(requesterId: string) {
-    // Vérifier que le demandeur est OWNER ou ADMIN
-    const requester = await this.prisma.user.findUnique({
-      where: { id: requesterId },
-      select: { role: true },
-    });
+  async oauthLogin(profile: OAuthProfile) {
+    const email = profile.email?.toLowerCase().trim();
+    if (!email) throw new BadRequestException(`${profile.provider} n'a pas transmis d'adresse e-mail confirmée`);
 
-    if (!requester || !['OWNER', 'ADMIN'].includes(requester.role)) {
-      throw new UnauthorizedException('Accès refusé');
-    }
-
-    return this.prisma.user.findMany({
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        isEmailVerified: true,
-        avatarUrl: true,
-        createdAt: true,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-  }
-
-  async updateUserRole(requesterId: string, userId: string, newRole: string) {
-    // Vérifier que le demandeur est OWNER
-    const requester = await this.prisma.user.findUnique({
-      where: { id: requesterId },
-      select: { role: true },
-    });
-
-    if (!requester || requester.role !== 'OWNER') {
-      throw new UnauthorizedException('Seul le propriétaire peut modifier les rôles');
-    }
-
-    // Vérifier que le nouveau rôle est valide
-    const validRoles = ['OWNER', 'ADMIN', 'EDITOR', 'VIEWER'];
-    if (!validRoles.includes(newRole)) {
-      throw new BadRequestException('Rôle invalide');
-    }
-
-    // Ne pas permettre de modifier son propre rôle
-    if (requesterId === userId) {
-      throw new BadRequestException('Vous ne pouvez pas modifier votre propre rôle');
-    }
-
-    const updatedUser = await this.prisma.user.update({
-      where: { id: userId },
-      data: { role: newRole as any },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        isEmailVerified: true,
-        avatarUrl: true,
-      },
-    });
-
-    return { user: updatedUser, message: 'Rôle mis à jour avec succès' };
-  }
-
-  async logout(userId: string, jti: string) {
-    // Ajouter le token à la liste des tokens révoqués
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 jours
-    
-    await this.prisma.revokedToken.create({
-      data: {
-        jti,
-        userId,
-        expiresAt,
-      },
-    });
-
-    return { ok: true, message: 'Déconnexion réussie' };
-  }
-
-  async refreshToken(oldJti: string, userId: string, email: string) {
-    // Vérifier que l'ancien token n'est pas révoqué
-    const isRevoked = await this.isTokenRevoked(oldJti);
-    if (isRevoked) {
-      throw new UnauthorizedException('Token révoqué');
-    }
-
-    // Révoquer l'ancien token
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    await this.prisma.revokedToken.create({
-      data: {
-        jti: oldJti,
-        userId,
-        expiresAt,
-      },
-    });
-
-    // Générer un nouveau token
-    const newJti = uuidv4();
-    const newToken = this.sign(userId, email, newJti);
-
-    return { token: newToken, jti: newJti };
-  }
-
-  // Nettoyage périodique des tokens expirés
-  async cleanupExpiredTokens() {
-    await this.prisma.revokedToken.deleteMany({
-      where: {
-        expiresAt: {
-          lt: new Date(),
+    const link = { provider: profile.provider, providerId: profile.providerId };
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+    if (!existing) {
+      const user = await this.prisma.user.create({
+        data: {
+          ...link,
+          email,
+          name: profile.name || null,
+          avatarUrl: profile.avatarUrl || null,
+          password: await randomPassword(),
+          isEmailVerified: true,
         },
+      });
+      return this.sign(user);
+    }
+
+    const user = await this.prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        ...link,
+        avatarUrl: profile.avatarUrl || undefined,
+        // Compte jamais activé : son mot de passe a pu être choisi par quelqu'un d'autre
+        ...(!existing.isEmailVerified && {
+          isEmailVerified: true,
+          password: await randomPassword(),
+          passwordChangedAt: new Date(Date.now() - 1000),
+        }),
       },
     });
+    return this.sign(user);
+  }
+
+  async me(id: string) {
+    return { user: await this.prisma.user.findUnique({ where: { id }, select: PUBLIC }) };
+  }
+
+  private async revoke(user: AuthUser) {
+    await this.prisma.revokedToken.upsert({
+      where: { jti: user.jti },
+      update: {},
+      create: { jti: user.jti, userId: user.id, expiresAt: new Date(user.exp * 1000) },
+    });
+    // Les jetons arrivés à expiration sont refusés d'office : inutile de les garder
+    await this.prisma.revokedToken
+      .deleteMany({ where: { expiresAt: { lt: new Date() } } })
+      .catch((e) => this.logger.warn(`Nettoyage des sessions : ${e}`));
+  }
+
+  async logout(user: AuthUser) {
+    await this.revoke(user);
+    return { ok: true };
+  }
+
+  async refresh(user: AuthUser) {
+    await this.revoke(user);
+    return { token: this.sign(user) };
+  }
+
+  getAllUsers() {
+    return this.prisma.user.findMany({ select: { ...PUBLIC, createdAt: true }, orderBy: { createdAt: 'desc' } });
+  }
+
+  async updateUserRole(requesterId: string, id: string, role: string) {
+    if (!Object.values(Role).includes(role as Role)) throw new BadRequestException('Rôle invalide');
+    if (requesterId === id) throw new BadRequestException('Vous ne pouvez pas modifier votre propre rôle');
+    return { user: await this.prisma.user.update({ where: { id }, data: { role: role as Role }, select: PUBLIC }) };
   }
 }
