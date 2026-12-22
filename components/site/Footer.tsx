@@ -11,7 +11,7 @@ export default function Footer() {
         <Link href="/" className="mr-auto">
           <Logo onNight />
         </Link>
-        <Link href="/#tarifs" className={link}>Tarifs</Link>
+        <Link href="/tarifs" className={link}>Tarifs</Link>
         {contactEmail && <Link href="/contact" className={link}>Contact</Link>}
         <Link href="/login" className={link}>Se connecter</Link>
       </div>

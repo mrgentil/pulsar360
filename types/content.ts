@@ -45,6 +45,10 @@ export interface SaveContentData {
 /** Ce que voit le client avec son lien */
 export interface Review {
   brand: { name: string; logoUrl: string | null; primaryColor: string | null; timezone: string };
+  /** L'agence ou le freelance qui envoie le contenu, s'il y en a un */
+  agency: { name: string; logoUrl: string | null } | null;
+  /** Forfait Agence : sans la mention Pulsar360 */
+  whiteLabel: boolean;
   title: string | null;
   scheduledAt: string | null;
   image: string | null;

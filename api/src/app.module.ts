@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
+import { BillingModule } from './billing/billing.module';
 import { BrandsModule } from './brands/brands.module';
 import { ContentsModule } from './contents/contents.module';
 import { MediaModule } from './media/media.module';
@@ -19,6 +20,7 @@ import { ReviewModule } from './review/review.module';
     MediaModule,
     ContentsModule,
     ReviewModule,
+    BillingModule,
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

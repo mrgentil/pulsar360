@@ -1,8 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
-import { MediaKind } from '@prisma/client';
+import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { MediaKind, Role } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { mkdir, writeFile } from 'fs/promises';
-import { join, resolve } from 'path';
+import { mkdir, unlink, writeFile } from 'fs/promises';
+import { basename, join, resolve } from 'path';
 import { BrandsService } from '../brands/brands.service';
 import { CAN_WRITE, requireRole } from '../brands/roles';
 import { PrismaService } from '../prisma.service';
@@ -22,27 +22,79 @@ function imageType(data: Buffer): { ext: string; mime: string } | null {
   return null;
 }
 
+export type UserImage = 'avatarUrl' | 'organizationLogoUrl';
+
 @Injectable()
 export class MediaService {
+  private readonly logger = new Logger(MediaService.name);
+
   constructor(
     private prisma: PrismaService,
     private brands: BrandsService,
   ) {}
 
-  async addImage(userId: string, brandId: string, data?: Buffer) {
-    const member = await this.brands.assertMember(userId, brandId);
-    requireRole(member.role, CAN_WRITE, 'ajouter une image');
-
+  /** Vérifie et range une image. Renvoie son adresse publique relative (/media/…). */
+  private async store(data?: Buffer) {
     const type = data && imageType(data);
     if (!data || !type) throw new BadRequestException('Image JPG, PNG ou WebP attendue');
-
     const file = `${randomUUID()}.${type.ext}`;
     await mkdir(UPLOAD_DIR, { recursive: true });
     await writeFile(join(UPLOAD_DIR, file), data, { flag: 'wx' });
+    return { url: `/media/${file}`, mime: type.mime, size: data.length };
+  }
 
+  /** Efface un ancien logo ou une ancienne photo rangés chez nous. Les adresses externes sont ignorées. */
+  private async discard(url: string | null | undefined) {
+    if (!url?.startsWith('/media/')) return;
+    await unlink(join(UPLOAD_DIR, basename(url))).catch((e) => this.logger.warn(`Image non effacée ${url} : ${e}`));
+  }
+
+  async addImage(userId: string, brandId: string, data?: Buffer) {
+    const member = await this.brands.assertMember(userId, brandId);
+    requireRole(member.role, CAN_WRITE, 'ajouter une image');
+    const { url, mime, size } = await this.store(data);
     return this.prisma.media.create({
-      data: { brandId, url: `/media/${file}`, kind: MediaKind.IMAGE, mimeType: type.mime, size: data.length },
+      data: { brandId, url, kind: MediaKind.IMAGE, mimeType: mime, size },
       select: { id: true, url: true },
     });
+  }
+
+  private async assertBrandAdmin(userId: string, brandId: string) {
+    const member = await this.brands.assertMember(userId, brandId);
+    if (member.role !== Role.OWNER && member.role !== Role.ADMIN) {
+      throw new ForbiddenException('Seuls le propriétaire et les administrateurs changent le logo');
+    }
+  }
+
+  async setBrandLogo(userId: string, brandId: string, data?: Buffer) {
+    await this.assertBrandAdmin(userId, brandId);
+    const { url } = await this.store(data);
+    const before = await this.prisma.brand.findUnique({ where: { id: brandId }, select: { logoUrl: true } });
+    await this.prisma.brand.update({ where: { id: brandId }, data: { logoUrl: url } });
+    await this.discard(before?.logoUrl);
+    return { logoUrl: url };
+  }
+
+  async clearBrandLogo(userId: string, brandId: string) {
+    await this.assertBrandAdmin(userId, brandId);
+    const before = await this.prisma.brand.findUnique({ where: { id: brandId }, select: { logoUrl: true } });
+    await this.prisma.brand.update({ where: { id: brandId }, data: { logoUrl: null } });
+    await this.discard(before?.logoUrl);
+    return { logoUrl: null };
+  }
+
+  async setUserImage(userId: string, field: UserImage, data?: Buffer) {
+    const { url } = await this.store(data);
+    const before = await this.prisma.user.findUnique({ where: { id: userId }, select: { [field]: true } });
+    await this.prisma.user.update({ where: { id: userId }, data: { [field]: url } });
+    await this.discard((before as Record<string, string | null> | null)?.[field]);
+    return { [field]: url };
+  }
+
+  async clearUserImage(userId: string, field: UserImage) {
+    const before = await this.prisma.user.findUnique({ where: { id: userId }, select: { [field]: true } });
+    await this.prisma.user.update({ where: { id: userId }, data: { [field]: null } });
+    await this.discard((before as Record<string, string | null> | null)?.[field]);
+    return { [field]: null };
   }
 }

@@ -5,7 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import ConfirmDialog from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { errorMessage } from "@/lib/api";
+import { notifyError } from "@/lib/notify";
 import { brandsAPI } from "@/lib/api/brands";
 import { channelLabel, channelStatus, CHANNELS } from "@/lib/labels";
 import type { Brand, Channel } from "@/types/brand";
@@ -30,7 +30,7 @@ export default function ChannelManagement({
       toast.success(done);
       await onChange();
     } catch (err) {
-      toast.error(errorMessage(err, failed));
+      notifyError(err, failed);
     } finally {
       setBusy(false);
     }

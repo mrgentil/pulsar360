@@ -30,6 +30,15 @@ export const brandsAPI = {
     await api.delete(`/brands/${id}/members/${memberId}`);
   },
 
+  setLogo: async (id: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return (await api.post<{ logoUrl: string }>(`/brands/${id}/logo`, form)).data.logoUrl;
+  },
+  clearLogo: async (id: string) => {
+    await api.delete(`/brands/${id}/logo`);
+  },
+
   createChannel: async (id: string, data: CreateChannelData) => {
     await api.post(`/brands/${id}/channels`, data);
   },

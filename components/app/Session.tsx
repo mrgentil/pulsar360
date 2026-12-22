@@ -14,7 +14,8 @@ type Session = {
   /** Marque affichée dans le tableau de bord */
   current: BrandSummary | null;
   selectBrand: (id: string) => void;
-  reloadBrands: () => Promise<void>;
+  /** Recharge les marques et les renvoie */
+  reloadBrands: () => Promise<BrandSummary[]>;
   /** Remplace le compte affiché après une modification du profil */
   setUser: (user: CurrentUser) => void;
   signOut: () => void;
@@ -41,7 +42,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     router.replace("/login");
   }, [router]);
 
-  const reloadBrands = useCallback(async () => setBrands(await brandsAPI.mine()), []);
+  const reloadBrands = useCallback(async () => {
+    const mine = await brandsAPI.mine();
+    setBrands(mine);
+    return mine;
+  }, []);
 
   const load = useCallback(async () => {
     setError("");

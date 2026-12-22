@@ -5,6 +5,7 @@ import { CreateBrandDto, UpdateBrandDto } from './dto/create-brand.dto';
 import { AddMemberDto, UpdateMemberRoleDto } from './dto/member.dto';
 import { CreateChannelDto, UpdateChannelDto } from './dto/channel.dto';
 import { Role } from '@prisma/client';
+import { limits } from '../billing/plans';
 
 // Jamais accessToken ni refreshToken : ils ne sortent pas de l'API
 const CHANNEL_PUBLIC = {
@@ -21,6 +22,7 @@ export class BrandsService {
     constructor(private prisma: PrismaService) {}
 
     async create(userId: string, dto: CreateBrandDto) {
+        await limits.brand(this.prisma, userId);
         const exists = await this.prisma.brand.findUnique({ where: { slug: dto.slug } });
         if (exists) throw new BadRequestException('Cet identifiant est déjà pris');
 
@@ -129,6 +131,7 @@ export class BrandsService {
         }
 
         this.assertAssignable(dto.role);
+        await limits.member(this.prisma, brandId, userId);
 
         // Vérifier que l'utilisateur à ajouter existe
         const userToAdd = await this.prisma.user.findUnique({ where: { email: dto.email.trim().toLowerCase() } });
@@ -223,6 +226,7 @@ export class BrandsService {
         if (existingChannel) {
             throw new BadRequestException(`Un canal ${dto.type} existe déjà pour cette marque`);
         }
+        await limits.channel(this.prisma, brandId, userId);
 
         return this.prisma.channel.create({
             data: {

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { useSession } from "@/components/app/Session";
 import { useBrand } from "@/components/app/useBrand";
 import Editor from "@/components/contents/Editor";
-import { errorMessage } from "@/lib/api";
+import { notifyError } from "@/lib/notify";
 import { contentsAPI } from "@/lib/api/contents";
 import { isDate } from "@/lib/time";
 import type { SaveContentData } from "@/types/content";
@@ -23,7 +23,7 @@ export default function NewContent() {
     try {
       id = (await contentsAPI.create(brand.id, data)).id;
     } catch (err) {
-      toast.error(errorMessage(err, "Le contenu n’a pas pu être enregistré"));
+      notifyError(err, "Le contenu n’a pas pu être enregistré");
       return;
     }
     // La page du contenu envoie en validation : si l'envoi échoue, le brouillon est déjà à l'abri

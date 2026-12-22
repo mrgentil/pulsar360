@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/api";
+import { isPlanLimit, notifyError } from "@/lib/notify";
 import { brandsAPI } from "@/lib/api/brands";
 import { wordsFor } from "@/lib/accountTypes";
 import { ROLES } from "@/lib/labels";
@@ -35,13 +36,20 @@ export default function BrandsView() {
   const needle = query.trim().toLowerCase();
   const shown = brands.filter((b) => [b.name, b.slug, b.description].some((v) => v?.toLowerCase().includes(needle)));
 
-  async function create(data: CreateBrandData) {
+  async function create(data: CreateBrandData, logo?: File) {
     let id: string;
     try {
       id = (await brandsAPI.create(data)).id;
     } catch (err) {
-      toast.error(errorMessage(err, `${feminine ? "La" : "Le"} ${words.one} n’a pas pu être ${feminine ? "créée" : "créé"}`));
+      // Limite du forfait : on ferme la fenêtre pour que le bouton « Voir les forfaits » soit cliquable
+      if (isPlanLimit(err)) setCreating(false);
+      notifyError(err, `${feminine ? "La" : "Le"} ${words.one} n’a pas pu être ${feminine ? "créée" : "créé"}`);
       return;
+    }
+    if (logo) {
+      await brandsAPI.setLogo(id, logo).catch((err) =>
+        toast.error(errorMessage(err, "Le logo n’a pas pu être envoyé : ajoutez-le depuis la fiche"))
+      );
     }
     await reloadBrands().catch(() => undefined);
     selectBrand(id);

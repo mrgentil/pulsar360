@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { CalendarDays, FileText, House, LogOut, Menu, Store, Users, X } from "lucide-react";
+import { CalendarDays, ChartNoAxesColumn, CreditCard, FileText, House, LogOut, Menu, ShieldCheck, Store, Users, X } from "lucide-react";
 import { motion } from "motion/react";
 import Logo from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { accountType, wordsFor } from "@/lib/accountTypes";
 import { cn } from "@/lib/utils";
+import Avatar from "./Avatar";
+import TrialBanner from "./TrialBanner";
 import BrandMark from "./BrandMark";
 import { useSession } from "./Session";
 
@@ -18,6 +20,12 @@ const NAV = [
   { href: "/dashboard/contents", label: "Contenus", icon: FileText },
   { href: "/dashboard/brands", label: "", icon: Store },
   { href: "/dashboard/team", label: "Équipe", icon: Users },
+  { href: "/dashboard/abonnement", label: "Abonnement", icon: CreditCard },
+];
+// Administration de la plateforme
+const ADMIN_NAV = [
+  { href: "/dashboard/admin/abonnes", label: "Abonnés", icon: ChartNoAxesColumn },
+  { href: "/dashboard/admin/paiements", label: "Paiements", icon: ShieldCheck },
 ];
 
 export default function Shell({ children }: { children: ReactNode }) {
@@ -72,7 +80,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           )}
 
           <nav aria-label="Application" className="flex flex-col gap-0.5">
-            {NAV.map(({ href, label, icon: Icon }) => {
+            {[...NAV, ...(user.role === "OWNER" ? ADMIN_NAV : [])].map(({ href, label, icon: Icon }) => {
               const active = href === "/dashboard" ? pathname === href : pathname.startsWith(href);
               return (
                 <Link
@@ -100,9 +108,14 @@ export default function Shell({ children }: { children: ReactNode }) {
                 pathname === "/dashboard/profil" && "bg-paper"
               )}
             >
-              <span className="block truncate font-semibold">{user.name || user.email}</span>
-              <span className="block truncate text-sm text-muted">
-                {type ? type.label : user.name ? user.email : "Mon profil"}
+              <span className="flex items-center gap-3">
+                <Avatar user={user} className="size-9" />
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">{user.name || user.email}</span>
+                  <span className="block truncate text-sm text-muted">
+                    {type ? type.label : user.name ? user.email : "Mon profil"}
+                  </span>
+                </span>
               </span>
             </Link>
             <button
@@ -124,6 +137,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
         className="mx-auto flex w-full min-w-0 max-w-[1400px] flex-col gap-6 px-4 py-6 sm:p-8"
       >
+        <TrialBanner />
         {children}
       </motion.main>
     </div>

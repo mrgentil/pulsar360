@@ -16,6 +16,7 @@ import Status from "@/components/contents/Status";
 import Versions from "@/components/contents/Versions";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api";
+import { notifyError } from "@/lib/notify";
 import { contentsAPI, mediaURL } from "@/lib/api/contents";
 import { isLate, textOf } from "@/lib/contents";
 import { formatMoment } from "@/lib/time";
@@ -60,7 +61,7 @@ export default function ContentView() {
           sent.current = true;
           // Retire « envoyer » de l'adresse : recharger la page ne doit pas renvoyer
           window.history.replaceState(null, "", window.location.pathname);
-          await submit().catch((err) => toast.error(errorMessage(err, "Le contenu n’a pas pu être envoyé")));
+          await submit().catch((err) => notifyError(err, "Le contenu n’a pas pu être envoyé"));
         }
         const data = await contentsAPI.get(brandId, id);
         if (active) setContent(data);
@@ -85,7 +86,7 @@ export default function ContentView() {
     try {
       await action();
     } catch (err) {
-      toast.error(errorMessage(err, failed));
+      notifyError(err, failed);
       // L'état a pu changer ailleurs : on affiche ce que le serveur connaît
       if (brandId) contentsAPI.get(brandId, id).then(setContent).catch(() => undefined);
     } finally {

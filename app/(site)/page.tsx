@@ -1,11 +1,10 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { Check } from "lucide-react";
 import Dial from "@/components/Dial";
+import Pricing from "@/components/site/Pricing";
 import { Button } from "@/components/ui/button";
 import { DEMO_DESCRIPTION, DEMO_NOW, DEMO_POSTS } from "@/lib/demo";
 import { ROLES } from "@/lib/labels";
-import { contactEmail } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const wrap = "mx-auto w-full max-w-[1240px] px-5 sm:px-8";
@@ -23,34 +22,6 @@ const STEPS = [
   { name: "Correction", text: "« Le prix est de 45 $, pas 50 »", time: "lun. 11:50" },
   { name: "Validé", text: "Patrick approuve la nouvelle version, sans compte", time: "lun. 12:05" },
   { name: "Publié", text: "Grâce note le départ, toute l’équipe le voit", time: "lun. 18:30" },
-];
-
-const PLANS = [
-  {
-    name: "Gratuit",
-    price: "0\u00a0$",
-    unit: "par mois",
-    items: ["1 marque", "3 canaux", "10 posts par mois", "Liens de validation"],
-    cta: "Essayer",
-    href: "/register",
-  },
-  {
-    name: "Pro",
-    price: "29\u00a0$",
-    unit: "par mois",
-    items: ["3 marques", "6 canaux", "Posts illimités", "Liens de validation", "Rôles et historique"],
-    cta: "Passer en Pro",
-    href: "/register",
-    main: true,
-  },
-  {
-    name: "Business",
-    price: "Sur devis",
-    unit: "",
-    items: ["Marques illimitées", "Accompagnement au démarrage", "Support prioritaire"],
-    cta: contactEmail ? "Nous contacter" : "Créer un compte",
-    href: contactEmail ? "/contact" : "/register",
-  },
 ];
 
 export default function HomePage() {
@@ -169,31 +140,10 @@ export default function HomePage() {
 
       <section id="tarifs" className={cn(wrap, "flex scroll-mt-4 flex-col gap-10 py-20 md:py-28")}>
         <h2 className={h2}>Commencez gratuitement, payez quand l’équipe grandit</h2>
-        <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr_1fr]">
-          {PLANS.map((plan) => (
-            <div
-              key={plan.name}
-              className={cn("flex flex-col gap-6 rounded-2xl p-6 sm:p-8", plan.main ? "bg-night text-white" : "border")}
-            >
-              <h3 className="text-xl">{plan.name}</h3>
-              <p className="text-[44px] font-semibold leading-none tracking-tight">
-                {plan.price}
-                {plan.unit && <span className="ml-1.5 text-base font-normal tracking-normal">{plan.unit}</span>}
-              </p>
-              <ul className="flex grow flex-col gap-2.5">
-                {plan.items.map((item) => (
-                  <li key={item} className="flex items-center gap-2.5">
-                    <Check aria-hidden="true" className="size-4 shrink-0" />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-              <Button asChild variant={plan.main ? "default" : "outline"}>
-                <Link href={plan.href}>{plan.cta}</Link>
-              </Button>
-            </div>
-          ))}
-        </div>
+        <p className="-mt-4 max-w-[640px] text-lg text-soft">
+          Des prix pensés pour les agences et les entreprises d’ici. Changez de forfait quand vous voulez.
+        </p>
+        <Pricing />
       </section>
     </>
   );

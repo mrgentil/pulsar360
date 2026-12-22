@@ -6,6 +6,7 @@ import type { AuthUser } from '../common/current-user';
 import { hashToken, newToken } from '../common/tokens';
 import { PrismaService } from '../prisma.service';
 import { ListContentsDto, SaveContentDto } from './content.dto';
+import { limits } from '../billing/plans';
 
 const REVIEW_DAYS = 7;
 const DAY = 24 * 60 * 60 * 1000;
@@ -111,6 +112,7 @@ export class ContentsService {
     const member = await this.brands.assertMember(user.id, brandId);
     requireRole(member.role, CAN_WRITE, 'créer un contenu');
     await this.checkReferences(brandId, dto);
+    await limits.content(this.prisma, brandId, user.id);
 
     const { id } = await this.prisma.content.create({
       data: {
@@ -131,6 +133,7 @@ export class ContentsService {
     const member = await this.brands.assertMember(user.id, brandId);
     requireRole(member.role, CAN_WRITE, 'modifier un contenu');
     await this.checkReferences(brandId, dto);
+    await limits.active(this.prisma, brandId, user.id);
 
     await this.prisma.$transaction(async (tx) => {
       const changed = await tx.content.updateMany({
@@ -182,6 +185,7 @@ export class ContentsService {
   async submit(user: AuthUser, brandId: string, id: string) {
     const member = await this.brands.assertMember(user.id, brandId);
     requireRole(member.role, CAN_WRITE, 'demander une validation');
+    await limits.active(this.prisma, brandId, user.id);
     const content = await this.detail(brandId, id);
 
     if (!content.targets.length) throw new BadRequestException('Choisissez au moins un canal');

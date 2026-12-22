@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +15,7 @@ import { useValidation } from "@/components/form/useValidation";
 import { Field } from "@/components/ui/field";
 import { fieldClass, Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/api";
+import { isPlanLimit, notifyError } from "@/lib/notify";
 import { email as emailRule, required } from "@/lib/validation";
 import { brandsAPI } from "@/lib/api/brands";
 import { ROLES } from "@/lib/labels";
@@ -38,6 +40,7 @@ export default function MemberManagement({
   const [email, setEmail] = useState("");
   const [role, setRole] = useState(Role.EDITOR);
   const [error, setError] = useState("");
+  const [overLimit, setOverLimit] = useState(false);
   const v = useValidation(
     { "member-email": email },
     { "member-email": [required("Indiquez l’adresse e-mail de la personne"), emailRule] }
@@ -57,6 +60,7 @@ export default function MemberManagement({
       await onChange();
     } catch (err) {
       setError(errorMessage(err, "Le membre n’a pas pu être ajouté"));
+      setOverLimit(isPlanLimit(err));
     } finally {
       setBusy(false);
     }
@@ -68,7 +72,7 @@ export default function MemberManagement({
       toast.success(done);
       await onChange();
     } catch (err) {
-      toast.error(errorMessage(err, failed));
+      notifyError(err, failed);
     }
   }
 
@@ -161,6 +165,11 @@ export default function MemberManagement({
               </select>
             </Field>
             <FormAlert message={error} />
+            {overLimit && (
+              <Link href="/dashboard/abonnement" className="-mt-2 self-start font-semibold underline underline-offset-4">
+                Voir les forfaits
+              </Link>
+            )}
             <Shake trigger={v.attempts} className="flex flex-wrap justify-end gap-3">
               <Button type="button" variant="outline" onClick={() => setAdding(false)}>
                 Annuler

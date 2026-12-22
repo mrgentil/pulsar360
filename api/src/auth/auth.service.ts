@@ -10,9 +10,12 @@ import { MailerService } from '../mailer/mailer.service';
 import { resetPasswordTemplate } from '../mailer/templates/reset-password';
 import { verifyEmailTemplate } from '../mailer/templates/verify-email';
 import { PrismaService } from '../prisma.service';
+import { access, publicAccess } from '../billing/plans';
 import { LoginDto } from './dto/login.dto';
-import { ProfileDto } from './dto/profile.dto';
+import { OnboardingDto, ProfileDto } from './dto/profile.dto';
 import { RegisterDto } from './dto/register.dto';
+
+export type OAuthIntent = { accountType: AccountType; organization: string | null };
 
 export type OAuthProfile = {
   provider: 'google' | 'facebook';
@@ -34,6 +37,9 @@ const PUBLIC = {
   avatarUrl: true,
   accountType: true,
   organization: true,
+  organizationLogoUrl: true,
+  bio: true,
+  socials: true,
 } as const;
 
 /** Identifiant lisible et unique pour une marque créée à l'inscription */
@@ -100,6 +106,50 @@ export class AuthService {
     );
   }
 
+  /**
+   * Une entreprise ou un créateur arrive avec son espace déjà prêt.
+   * Rien n'est créé si la personne possède déjà une marque.
+   */
+  private async createStarterSpace(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    type: AccountType | null | undefined,
+    organization: string | null | undefined,
+    name: string | null | undefined,
+  ) {
+    const brandName = type === AccountType.BRAND ? organization : type === AccountType.CREATOR ? organization || name : null;
+    if (!brandName?.trim()) return;
+    if (await tx.brand.count({ where: { ownerId: userId } })) return;
+    await tx.brand.create({
+      data: {
+        name: brandName.trim().slice(0, 50),
+        slug: brandSlug(brandName),
+        owner: { connect: { id: userId } },
+        members: { create: { userId, role: Role.OWNER } },
+      },
+    });
+  }
+
+  /** Le choix fait avant de cliquer sur Google ou Facebook, signé pour le retour. */
+  signIntent(query: Record<string, unknown>) {
+    const type = typeof query.type === 'string' ? query.type : '';
+    if (!(Object.values(AccountType) as string[]).includes(type)) return undefined;
+    const org = typeof query.org === 'string' ? query.org.trim().slice(0, 50) : '';
+    return this.jwt.sign({ t: type, o: org }, { secret: `${process.env.JWT_SECRET}#intent`, expiresIn: '15m' });
+  }
+
+  readIntent(state: unknown): OAuthIntent | undefined {
+    if (typeof state !== 'string' || !state) return undefined;
+    try {
+      const { t, o } = this.jwt.verify<{ t: string; o: string }>(state, { secret: `${process.env.JWT_SECRET}#intent` });
+      if (!(Object.values(AccountType) as string[]).includes(t)) return undefined;
+      return { accountType: t as AccountType, organization: o || null };
+    } catch {
+      // Jeton expiré ou modifié : la question sera posée sur le tableau de bord
+      return undefined;
+    }
+  }
+
   async register(dto: RegisterDto) {
     // Même réponse que l'adresse soit déjà connue ou non
     const answer = { ok: true, message: 'Vérifiez votre boîte mail pour activer votre compte.' };
@@ -107,10 +157,6 @@ export class AuthService {
     if (dto.accountType === AccountType.BRAND && !organization) {
       throw new BadRequestException('Indiquez le nom de votre entreprise ou de votre marque.');
     }
-    // Une marque ou un créateur arrive avec son espace déjà prêt
-    const brandName =
-      dto.accountType === AccountType.BRAND ? organization : dto.accountType === AccountType.CREATOR ? organization || dto.name : null;
-
     const password = await hashPassword(dto.password);
     let user: { id: string; email: string; name: string | null };
     try {
@@ -119,16 +165,7 @@ export class AuthService {
           data: { email: dto.email, password, name: dto.name, accountType: dto.accountType, organization },
           select: { id: true, email: true, name: true },
         });
-        if (brandName) {
-          await tx.brand.create({
-            data: {
-              name: brandName.slice(0, 50),
-              slug: brandSlug(brandName),
-              owner: { connect: { id: created.id } },
-              members: { create: { userId: created.id, role: Role.OWNER } },
-            },
-          });
-        }
+        await this.createStarterSpace(tx, created.id, dto.accountType, organization, dto.name);
         return created;
       });
     } catch (e) {
@@ -187,26 +224,45 @@ export class AuthService {
     return { ok: true, message: 'Mot de passe changé.' };
   }
 
-  async oauthLogin(profile: OAuthProfile) {
+  async oauthLogin(profile: OAuthProfile, intent?: OAuthIntent) {
     const email = profile.email?.toLowerCase().trim();
     if (!email) throw new BadRequestException(`${profile.provider} n'a pas transmis d'adresse e-mail confirmée`);
 
     const link = { provider: profile.provider, providerId: profile.providerId };
     const existing = await this.prisma.user.findUnique({ where: { email } });
+    // Une entreprise ne crée son espace que si elle a donné son nom
+    const usable = intent && !(intent.accountType === AccountType.BRAND && !intent.organization) ? intent : undefined;
     if (!existing) {
-      const user = await this.prisma.user.create({
-        data: {
-          ...link,
-          email,
-          name: profile.name || null,
-          avatarUrl: profile.avatarUrl || null,
-          password: await randomPassword(),
-          isEmailVerified: true,
-        },
+      const password = await randomPassword();
+      const user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            ...link,
+            email,
+            name: profile.name || null,
+            avatarUrl: profile.avatarUrl || null,
+            password,
+            isEmailVerified: true,
+            accountType: usable?.accountType,
+            organization: usable?.organization,
+          },
+        });
+        await this.createStarterSpace(tx, created.id, usable?.accountType, usable?.organization, created.name);
+        return created;
       });
       return this.sign(user);
     }
 
+    // Un compte sans type reçoit le choix fait sur la page d'inscription
+    if (usable && !existing.accountType) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: existing.id },
+          data: { accountType: usable.accountType, organization: usable.organization },
+        });
+        await this.createStarterSpace(tx, existing.id, usable.accountType, usable.organization, existing.name);
+      });
+    }
     const user = await this.prisma.user.update({
       where: { id: existing.id },
       data: {
@@ -224,17 +280,46 @@ export class AuthService {
   }
 
   async me(id: string) {
-    return { user: await this.prisma.user.findUnique({ where: { id }, select: PUBLIC }) };
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { ...PUBLIC, plan: true, planUntil: true, createdAt: true },
+    });
+    if (!user) return { user: null };
+    const { plan, planUntil, createdAt, ...rest } = user;
+    // Essai, forfait ou lecture seule : l'espace connecté affiche un bandeau selon le cas
+    return { user: { ...rest, access: publicAccess(access({ plan, planUntil, createdAt, role: rest.role })) } };
+  }
+
+  /** Premier choix du type de compte, pour ceux arrivés sans (Google, Facebook, anciens comptes). */
+  async onboarding(id: string, dto: OnboardingDto) {
+    const organization = dto.organization || null;
+    if (dto.accountType === AccountType.BRAND && !organization) {
+      throw new BadRequestException('Indiquez le nom de votre entreprise ou de votre marque.');
+    }
+    const user = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id },
+        data: { accountType: dto.accountType, organization },
+        select: PUBLIC,
+      });
+      await this.createStarterSpace(tx, id, dto.accountType, organization, updated.name);
+      return updated;
+    });
+    return user && this.me(id);
   }
 
   async updateProfile(id: string, dto: ProfileDto) {
+    // Champ vidé : on efface la valeur. Réseaux vides : on ne garde que ceux remplis.
+    const socials = dto.socials && Object.fromEntries(Object.entries(dto.socials).filter(([, v]) => !!v));
     const data = {
       name: dto.name,
       accountType: dto.accountType,
-      // Champ vidé : on efface le nom
       organization: dto.organization === undefined ? undefined : dto.organization || null,
+      bio: dto.bio === undefined ? undefined : dto.bio || null,
+      socials: socials === undefined ? undefined : Object.keys(socials).length ? socials : Prisma.DbNull,
     };
-    return { user: await this.prisma.user.update({ where: { id }, data, select: PUBLIC }) };
+    await this.prisma.user.update({ where: { id }, data });
+    return this.me(id);
   }
 
   private async revoke(user: AuthUser) {

@@ -25,7 +25,7 @@ export default function Header() {
         <div className="order-last flex w-full gap-x-6 md:order-none md:w-auto md:gap-x-8">
           <Link href="/#produit" className={link}>Produit</Link>
           <Link href="/#validation" className={link}>Validation</Link>
-          <Link href="/#tarifs" className={link}>Tarifs</Link>
+          <Link href="/tarifs" className={link}>Tarifs</Link>
           {contactEmail && <Link href="/contact" className={link}>Contact</Link>}
         </div>
         {connected ? (

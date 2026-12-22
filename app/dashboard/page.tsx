@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import Dial from "@/components/Dial";
 import AccountTypePrompt from "@/components/app/AccountTypePrompt";
+import SetupChecklist from "@/components/app/SetupChecklist";
 import { useSession } from "@/components/app/Session";
 import { useBrand } from "@/components/app/useBrand";
 import { useNow } from "@/components/app/useNow";
@@ -25,6 +26,7 @@ export default function DashboardPage() {
   return (
     <>
       <AccountTypePrompt />
+      {current && <SetupChecklist brand={current} />}
       {current ? <BrandDay summary={current} /> : <NoBrand />}
     </>
   );

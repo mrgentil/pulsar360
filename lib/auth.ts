@@ -10,7 +10,13 @@ export type RegisterPayload = {
   accountType: AccountType;
   organization?: string;
 };
-export type ProfilePayload = { name?: string; accountType?: AccountType; organization?: string };
+export type ProfilePayload = {
+  name?: string;
+  accountType?: AccountType;
+  organization?: string;
+  bio?: string;
+  socials?: Socials;
+};
 export type LoginPayload = { email: string; password: string };
 export type CurrentUser = {
   id: string;
@@ -21,7 +27,25 @@ export type CurrentUser = {
   avatarUrl: string | null;
   accountType: AccountType | null;
   organization: string | null;
+  organizationLogoUrl: string | null;
+  bio: string | null;
+  socials: Socials | null;
+  /** Essai, forfait payé, lecture seule ou administrateur */
+  access?: Access;
 };
+export type Access = {
+  status: "admin" | "paid" | "trial" | "expired";
+  plan: { id: "FREE" | "CREATOR" | "PRO" | "AGENCY"; label: string };
+  until: string | null;
+  trialEndsAt: string;
+  trialDays: number;
+  /** Lecture seule : fin de l'essai ou d'un forfait payé, et ce dernier forfait */
+  ended?: "trial" | "plan";
+  endedAt?: string;
+  lastPlan?: { id: "FREE" | "CREATOR" | "PRO" | "AGENCY"; label: string };
+};
+export const SOCIALS = ["instagram", "facebook", "tiktok", "youtube", "linkedin", "website"] as const;
+export type Socials = Partial<Record<(typeof SOCIALS)[number], string>>;
 type Ack = { ok: boolean; message: string };
 
 export function saveToken(token: string) {
@@ -69,6 +93,23 @@ export async function getMe() {
 
 export async function updateProfile(payload: ProfilePayload) {
   return (await api.patch<{ user: CurrentUser }>("/auth/me", payload)).data.user;
+}
+
+/** Premier choix du type de compte : crée l'espace d'une entreprise ou d'un créateur. */
+export async function onboarding(payload: { accountType: AccountType; organization?: string }) {
+  return (await api.post<{ user: CurrentUser }>("/auth/onboarding", payload)).data.user;
+}
+
+/** Photo de la personne ou logo de son agence. Renvoie la nouvelle adresse. */
+export async function uploadUserImage(kind: "avatar" | "logo", file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post<{ avatarUrl?: string; organizationLogoUrl?: string }>(`/auth/me/${kind}`, form);
+  return (kind === "avatar" ? data.avatarUrl : data.organizationLogoUrl) ?? null;
+}
+
+export async function removeUserImage(kind: "avatar" | "logo") {
+  await api.delete(`/auth/me/${kind}`);
 }
 
 export async function forgotPassword(email: string) {

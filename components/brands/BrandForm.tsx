@@ -4,12 +4,15 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import ImageUpload from "@/components/form/ImageUpload";
 import Shake from "@/components/form/Shake";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { fieldClass, Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { LOCALES, TIMEZONES } from "@/lib/labels";
+import { brandsAPI } from "@/lib/api/brands";
+import { initials } from "@/lib/utils";
 import type { Brand, BrandSummary, CreateBrandData } from "@/types/brand";
 import WordList from "./WordList";
 
@@ -29,7 +32,6 @@ const schema = z.object({
     .regex(/^[a-z0-9-]+$/, "Lettres minuscules, chiffres et tirets uniquement, sans espace ni accent"),
   description: z.string().max(500, "La description est trop longue : 500 caractères au plus"),
   tone: z.string().max(200, "Le ton est trop long : 200 caractères au plus"),
-  logoUrl: z.url({ protocol: /^https?$/, error: "Adresse web attendue, par exemple https://exemple.com/logo.png" }).or(z.literal("")),
   primaryColor: color,
   secondaryColor: color,
   locale: z.string(),
@@ -51,18 +53,23 @@ export default function BrandForm({
   brand,
   submitLabel = "Créer la marque",
   onSubmit,
+  onLogoChange,
   onCancel,
 }: {
   brand?: Brand | BrandSummary;
   /** Texte du bouton en création */
   submitLabel?: string;
-  /** En modification, le slug est à ignorer : l'API le refuse. */
-  onSubmit: (data: CreateBrandData) => Promise<void>;
+  /** En modification, le slug est à ignorer : l'API le refuse. En création, le logo choisi suit. */
+  onSubmit: (data: CreateBrandData, logo?: File) => Promise<void>;
+  /** En modification, le logo part dès qu'il est choisi */
+  onLogoChange?: () => Promise<void>;
   onCancel: () => void;
 }) {
   const [ctas, setCtas] = useState(brand?.ctas ?? []);
   const [forbidden, setForbidden] = useState(brand?.forbidden ?? []);
   const [attempts, setAttempts] = useState(0);
+  const [logo, setLogo] = useState<string | null>(brand?.logoUrl ?? null);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
   const {
     register,
     handleSubmit,
@@ -78,7 +85,6 @@ export default function BrandForm({
       slug: brand?.slug || slugify(brand?.name ?? ""),
       description: brand?.description ?? "",
       tone: brand?.tone ?? "",
-      logoUrl: brand?.logoUrl ?? "",
       primaryColor: brand?.primaryColor ?? "",
       secondaryColor: brand?.secondaryColor ?? "",
       locale: brand?.locale ?? "fr",
@@ -92,12 +98,11 @@ export default function BrandForm({
       // null efface un champ vidé, au lieu de garder l'ancienne valeur
       description: values.description.trim() || null,
       tone: values.tone.trim() || null,
-      logoUrl: values.logoUrl || null,
       primaryColor: values.primaryColor || null,
       secondaryColor: values.secondaryColor || null,
       ctas,
       forbidden,
-    });
+    }, logoFile ?? undefined);
   }, () => setAttempts((n) => n + 1));
 
   const nameField = register("name", {
@@ -136,9 +141,24 @@ export default function BrandForm({
           <WordList id="forbidden" words={forbidden} onChange={setForbidden} placeholder="gratuit" />
         </Field>
       </div>
-      <Field id="logoUrl" label="Adresse du logo" hint="Lien vers une image déjà en ligne" error={errors.logoUrl?.message}>
-        <Input id="logoUrl" type="url" {...register("logoUrl")} {...note("logoUrl")} />
-      </Field>
+      {brand ? (
+        <ImageUpload
+          label="Logo"
+          value={logo}
+          placeholder={initials(watch("name") || brand.name)}
+          onUpload={async (file) => {
+            setLogo(await brandsAPI.setLogo(brand.id, file));
+            await onLogoChange?.();
+          }}
+          onRemove={async () => {
+            await brandsAPI.clearLogo(brand.id);
+            setLogo(null);
+            await onLogoChange?.();
+          }}
+        />
+      ) : (
+        <ImageUpload label="Logo (facultatif)" value={null} placeholder={initials(watch("name") || "?")} onPick={setLogoFile} />
+      )}
       <div className="grid gap-5 sm:grid-cols-2">
         {(["primaryColor", "secondaryColor"] as const).map((name) => {
           const value = watch(name);

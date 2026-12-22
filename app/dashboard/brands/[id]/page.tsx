@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import BrandMark from "@/components/app/BrandMark";
@@ -42,6 +42,12 @@ export default function BrandPage() {
   const { brand, error, reload } = useBrand(id);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Lien « Compléter » du tableau de bord : ouvre directement la modification
+  const manager = brand?.members.some((m) => m.user.id === user.id && (m.role === Role.OWNER || m.role === Role.ADMIN));
+  useEffect(() => {
+    if (manager && new URLSearchParams(window.location.search).get("modifier") === "1") setEditing(true);
+  }, [manager]);
 
   const refresh = useCallback(async () => {
     await Promise.all([reload(), reloadBrands()]);
@@ -171,7 +177,7 @@ export default function BrandPage() {
           <DialogHeader>
             <DialogTitle>Modifier {brand.name}</DialogTitle>
           </DialogHeader>
-          <BrandForm brand={brand} onSubmit={update} onCancel={() => setEditing(false)} />
+          <BrandForm brand={brand} onSubmit={update} onLogoChange={refresh} onCancel={() => setEditing(false)} />
         </DialogContent>
       </Dialog>
 

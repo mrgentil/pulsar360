@@ -277,7 +277,7 @@ export default function RegisterForm() {
         </Shake>
       </form>
 
-      {step === "type" && <SocialSignIn />}
+      {step === "you" && type && <SocialSignIn intent={{ type, organization: info?.organization ? organization : undefined }} />}
       <p className="text-soft">
         Déjà un compte ?{" "}
         <Link href="/login" className="font-semibold text-ink underline underline-offset-3">

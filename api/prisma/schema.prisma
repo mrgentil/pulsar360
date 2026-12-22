@@ -24,6 +24,21 @@ enum AccountType {
   MEMBER
 }
 
+// Forfaits. Les limites et les prix vivent dans src/billing/plans.ts
+enum Plan {
+  FREE
+  CREATOR
+  PRO
+  AGENCY
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 enum ChannelType {
   INSTAGRAM
   FACEBOOK
@@ -62,6 +77,14 @@ model User {
   // Vide pour les comptes créés avant ce choix ou via Google et Facebook
   accountType     AccountType?
   organization    String?
+  // Logo de l'agence, montré au client sur la page de validation
+  organizationLogoUrl String?
+  // Présentation et réseaux, surtout pour les créateurs
+  bio             String?
+  socials         Json?
+  // Forfait payé et sa date de fin. FREE = pas de forfait payé : essai de 14 jours après createdAt, puis lecture seule.
+  plan            Plan     @default(FREE)
+  planUntil       DateTime?
   isEmailVerified Boolean  @default(false)
   provider        String?
   providerId      String?
@@ -75,6 +98,8 @@ model User {
   members       Member[]
   tokens        VerificationToken[]
   revokedTokens RevokedToken[]
+  payments      Payment[] @relation("PaymentPayer")
+  decidedPayments Payment[] @relation("PaymentDecider")
 
   @@unique([provider, providerId])
   @@index([createdAt])
@@ -307,4 +332,30 @@ model RevokedToken {
   @@index([jti])
   @@index([userId])
   @@index([expiresAt])
+}
+
+// Paiement Mobile Money déclaré par le client, validé à la main par l'administrateur
+model Payment {
+  id          String        @id @default(cuid())
+  userId      String
+  user        User          @relation("PaymentPayer", fields: [userId], references: [id], onDelete: Cascade)
+  plan        Plan
+  months      Int
+  // En cents de dollar
+  amount      Int
+  currency    String        @default("USD")
+  operator    String
+  phone       String
+  reference   String
+  status      PaymentStatus @default(PENDING)
+  note        String?
+  createdAt   DateTime      @default(now())
+  decidedAt   DateTime?
+  decidedById String?
+  decidedBy   User?         @relation("PaymentDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  // Une même transaction ne sert qu'une fois
+  @@unique([operator, reference])
+  @@index([status, createdAt])
+  @@index([userId])
 }

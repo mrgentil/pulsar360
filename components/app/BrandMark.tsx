@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useState } from "react";
+import { imageURL } from "@/lib/image";
 import { cn, initials } from "@/lib/utils";
 
 function readableOn(hex: string) {
@@ -35,7 +36,7 @@ export default function BrandMark({
       style={showLogo ? undefined : { background: color, color: readableOn(color) }}
     >
       {showLogo ? (
-        <Image src={brand.logoUrl!} alt="" fill className="object-contain" onError={() => setFailed(brand.logoUrl)} />
+        <Image src={imageURL(brand.logoUrl)!} alt="" fill className="object-contain" onError={() => setFailed(brand.logoUrl)} />
       ) : (
         initials(brand.name)
       )}

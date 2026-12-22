@@ -18,6 +18,8 @@ import { errorMessage } from "@/lib/api";
 import { mediaURL, reviewAPI } from "@/lib/api/contents";
 import { cityOf } from "@/lib/labels";
 import { formatMoment } from "@/lib/time";
+import { imageURL } from "@/lib/image";
+import { initials } from "@/lib/utils";
 import { maxLength, minLength, required } from "@/lib/validation";
 import type { Review } from "@/types/content";
 
@@ -94,10 +96,32 @@ export default function ReviewView({ token }: { token: string }) {
     );
   }
 
-  const { brand, decision } = review;
+  const { brand, agency, decision } = review;
 
   return (
     <div className="min-h-dvh bg-paper">
+      {agency && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: [0.2, 0, 0, 1] }}
+          className="border-b bg-white"
+        >
+          <div className="mx-auto flex w-full max-w-[640px] items-center gap-3 px-4 py-3">
+            {agency.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={imageURL(agency.logoUrl)!} alt="" className="size-9 shrink-0 rounded-lg border bg-white object-contain p-0.5" />
+            ) : (
+              <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-night text-sm font-semibold text-white">
+                {initials(agency.name)}
+              </span>
+            )}
+            <p className="min-w-0 text-soft">
+              <span className="font-semibold text-ink">{agency.name}</span> vous propose ce contenu
+            </p>
+          </div>
+        </motion.div>
+      )}
       <main className="mx-auto flex w-full max-w-[640px] flex-col gap-5 px-4 py-6 sm:py-10">
         <header className="flex items-center gap-3">
           <BrandMark brand={brand} className="size-12 rounded-xl text-lg" />
@@ -119,7 +143,7 @@ export default function ReviewView({ token }: { token: string }) {
             </h1>
             <p className="pt-1.5">
               {decision === "approved"
-                ? "L’équipe est prévenue et peut publier."
+                ? `${agency ? `L’équipe de ${agency.name}` : "L’équipe"} est prévenue et peut publier.`
                 : "L’équipe a reçu votre message. Vous aurez un nouveau lien après la correction."}
             </p>
           </section>
@@ -179,10 +203,13 @@ export default function ReviewView({ token }: { token: string }) {
           </form>
         )}
 
-        <footer className="flex flex-wrap items-center justify-center gap-x-2 py-4 text-sm text-muted">
-          Validation avec
-          <Link href="/" className="font-semibold text-ink underline underline-offset-4">Pulsar360</Link>
-        </footer>
+        {/* Forfait Agence : la page reste aux seules couleurs de l'agence */}
+        {!review.whiteLabel && (
+          <footer className="flex flex-wrap items-center justify-center gap-x-2 py-4 text-sm text-muted">
+            Validation avec
+            <Link href="/" className="font-semibold text-ink underline underline-offset-4">Pulsar360</Link>
+          </footer>
+        )}
       </main>
     </div>
   );

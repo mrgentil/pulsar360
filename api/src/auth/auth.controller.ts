@@ -1,17 +1,19 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { CurrentUser, type AuthUser } from '../common/current-user';
 import { AuthService, type OAuthProfile } from './auth.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
-import { ProfileDto } from './dto/profile.dto';
+import { OnboardingDto, ProfileDto } from './dto/profile.dto';
+import { OAuthGuard } from './oauth.guard';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtRolesGuard } from './jwt-roles.guard';
 import { JwtAuthGuard } from './jwt.guard';
 import { Roles } from './roles.decorator';
+
+type OAuthRequest = { user: OAuthProfile; query: Record<string, unknown> };
 
 const perMinute = (limit: number) => Throttle({ default: { limit, ttl: 60_000 } });
 
@@ -71,6 +73,14 @@ export class AuthController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @perMinute(10)
+  @HttpCode(200)
+  @Post('onboarding')
+  onboarding(@CurrentUser() user: AuthUser, @Body() dto: OnboardingDto) {
+    return this.auth.onboarding(user.id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @HttpCode(200)
   @Post('logout')
   logout(@CurrentUser() user: AuthUser) {
@@ -85,31 +95,31 @@ export class AuthController {
   }
 
   @Get('google')
-  @UseGuards(AuthGuard('google'))
+  @UseGuards(OAuthGuard('google'))
   googleAuth() {
     /* redirection vers Google */
   }
 
   @Get('google/callback')
-  @UseGuards(AuthGuard('google'))
-  googleCallback(@Req() req: { user: OAuthProfile }, @Res() res: Response) {
-    return this.finishOAuth(req.user, res);
+  @UseGuards(OAuthGuard('google'))
+  googleCallback(@Req() req: OAuthRequest, @Res() res: Response) {
+    return this.finishOAuth(req, res);
   }
 
   @Get('facebook')
-  @UseGuards(AuthGuard('facebook'))
+  @UseGuards(OAuthGuard('facebook'))
   facebookAuth() {
     /* redirection vers Facebook */
   }
 
   @Get('facebook/callback')
-  @UseGuards(AuthGuard('facebook'))
-  facebookCallback(@Req() req: { user: OAuthProfile }, @Res() res: Response) {
-    return this.finishOAuth(req.user, res);
+  @UseGuards(OAuthGuard('facebook'))
+  facebookCallback(@Req() req: OAuthRequest, @Res() res: Response) {
+    return this.finishOAuth(req, res);
   }
 
-  private async finishOAuth(profile: OAuthProfile, res: Response) {
-    const token = await this.auth.oauthLogin(profile);
+  private async finishOAuth(req: OAuthRequest, res: Response) {
+    const token = await this.auth.oauthLogin(req.user, this.auth.readIntent(req.query.state));
     const front = (process.env.FRONT_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
     // Après le # : le navigateur ne l'envoie ni au serveur, ni aux journaux, ni aux sites suivants
     return res.redirect(`${front}/auth/social/callback#token=${encodeURIComponent(token)}`);
