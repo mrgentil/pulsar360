@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/api";
 import { brandsAPI } from "@/lib/api/brands";
+import { wordsFor } from "@/lib/accountTypes";
 import { ROLES } from "@/lib/labels";
 import { plural } from "@/lib/utils";
 import type { CreateBrandData } from "@/types/brand";
@@ -25,7 +26,9 @@ const BrandForm = dynamic(() => import("@/components/brands/BrandForm"), {
 export default function BrandsView() {
   const router = useRouter();
   const wantsNew = useSearchParams().get("nouvelle") === "1";
-  const { brands, reloadBrands, selectBrand } = useSession();
+  const { brands, reloadBrands, selectBrand, user } = useSession();
+  const words = wordsFor(user.accountType);
+  const feminine = words.one === "marque";
   const [creating, setCreating] = useState(wantsNew);
   const [query, setQuery] = useState("");
 
@@ -37,29 +40,29 @@ export default function BrandsView() {
     try {
       id = (await brandsAPI.create(data)).id;
     } catch (err) {
-      toast.error(errorMessage(err, "La marque n’a pas pu être créée"));
+      toast.error(errorMessage(err, `${feminine ? "La" : "Le"} ${words.one} n’a pas pu être ${feminine ? "créée" : "créé"}`));
       return;
     }
     await reloadBrands().catch(() => undefined);
     selectBrand(id);
-    toast.success("Marque créée");
+    toast.success(feminine ? "Marque créée" : `${words.one[0].toUpperCase()}${words.one.slice(1)} créé`);
     router.push(`/dashboard/brands/${id}`);
   }
 
   return (
     <>
       <div className="flex min-h-11 flex-wrap items-center gap-4">
-        <h1 className="mr-auto text-[28px] leading-tight tracking-tight">Marques</h1>
+        <h1 className="mr-auto text-[28px] leading-tight tracking-tight">{words.title}</h1>
         <Button onClick={() => setCreating(true)}>
           <Plus aria-hidden="true" />
-          Nouvelle marque
+          {words.add}
         </Button>
       </div>
 
       {brands.length > 5 && (
         <Input
           type="search"
-          aria-label="Rechercher une marque"
+          aria-label={`Rechercher ${feminine ? "une" : "un"} ${words.one}`}
           placeholder="Rechercher"
           className="max-w-sm"
           value={query}
@@ -70,13 +73,17 @@ export default function BrandsView() {
       {brands.length === 0 ? (
         <div className="flex flex-col items-start gap-5 rounded-2xl border bg-white p-6 sm:p-8">
           <div>
-            <h2 className="text-xl">Aucune marque pour l’instant</h2>
-            <p className="mt-1.5 text-soft">Créez la première pour y ranger son ton, ses canaux et son équipe.</p>
+            <h2 className="text-xl">{feminine ? "Aucune" : "Aucun"} {words.one} pour l’instant</h2>
+            <p className="mt-1.5 text-soft">
+              {feminine ? "Créez la première" : "Créez le premier"} pour y ranger son ton, ses canaux et son équipe.
+            </p>
           </div>
-          <Button onClick={() => setCreating(true)}>Créer une marque</Button>
+          <Button onClick={() => setCreating(true)}>{words.add}</Button>
         </div>
       ) : shown.length === 0 ? (
-        <p className="text-soft">Aucune marque ne correspond à « {query.trim()} »</p>
+        <p className="text-soft">
+          {feminine ? "Aucune" : "Aucun"} {words.one} ne correspond à « {query.trim()} »
+        </p>
       ) : (
         <ul className="overflow-hidden rounded-2xl border bg-white">
           {shown.map((brand) => (
@@ -104,7 +111,7 @@ export default function BrandsView() {
       <Dialog open={creating} onOpenChange={setCreating}>
         <DialogContent className="max-w-2xl" aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle>Nouvelle marque</DialogTitle>
+            <DialogTitle>{words.dialog}</DialogTitle>
           </DialogHeader>
           <BrandForm onSubmit={create} onCancel={() => setCreating(false)} />
         </DialogContent>

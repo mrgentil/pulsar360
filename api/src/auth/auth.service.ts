@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Prisma, Role } from '@prisma/client';
+import { AccountType, Prisma, Role } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { randomBytes } from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
@@ -11,6 +11,7 @@ import { resetPasswordTemplate } from '../mailer/templates/reset-password';
 import { verifyEmailTemplate } from '../mailer/templates/verify-email';
 import { PrismaService } from '../prisma.service';
 import { LoginDto } from './dto/login.dto';
+import { ProfileDto } from './dto/profile.dto';
 import { RegisterDto } from './dto/register.dto';
 
 export type OAuthProfile = {
@@ -24,7 +25,29 @@ export type OAuthProfile = {
 type Purpose = 'verify' | 'reset';
 const MINUTE = 60_000;
 const LIFETIME: Record<Purpose, number> = { verify: 30 * MINUTE, reset: 60 * MINUTE };
-const PUBLIC = { id: true, email: true, name: true, role: true, isEmailVerified: true, avatarUrl: true } as const;
+const PUBLIC = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  isEmailVerified: true,
+  avatarUrl: true,
+  accountType: true,
+  organization: true,
+} as const;
+
+/** Identifiant lisible et unique pour une marque créée à l'inscription */
+const brandSlug = (name: string) => {
+  const base = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 22)
+    .replace(/-+$/, '');
+  return `${base || 'marque'}-${randomBytes(3).toString('hex')}`;
+};
 
 const hashPassword = (password: string) => argon2.hash(password, { type: argon2.argon2id });
 const randomPassword = () => hashPassword(randomBytes(32).toString('hex'));
@@ -80,12 +103,33 @@ export class AuthService {
   async register(dto: RegisterDto) {
     // Même réponse que l'adresse soit déjà connue ou non
     const answer = { ok: true, message: 'Vérifiez votre boîte mail pour activer votre compte.' };
+    const organization = dto.organization || null;
+    if (dto.accountType === AccountType.BRAND && !organization) {
+      throw new BadRequestException('Indiquez le nom de votre entreprise ou de votre marque.');
+    }
+    // Une marque ou un créateur arrive avec son espace déjà prêt
+    const brandName =
+      dto.accountType === AccountType.BRAND ? organization : dto.accountType === AccountType.CREATOR ? organization || dto.name : null;
+
     const password = await hashPassword(dto.password);
     let user: { id: string; email: string; name: string | null };
     try {
-      user = await this.prisma.user.create({
-        data: { email: dto.email, password, name: dto.name },
-        select: { id: true, email: true, name: true },
+      user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: { email: dto.email, password, name: dto.name, accountType: dto.accountType, organization },
+          select: { id: true, email: true, name: true },
+        });
+        if (brandName) {
+          await tx.brand.create({
+            data: {
+              name: brandName.slice(0, 50),
+              slug: brandSlug(brandName),
+              owner: { connect: { id: created.id } },
+              members: { create: { userId: created.id, role: Role.OWNER } },
+            },
+          });
+        }
+        return created;
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return answer;
@@ -181,6 +225,16 @@ export class AuthService {
 
   async me(id: string) {
     return { user: await this.prisma.user.findUnique({ where: { id }, select: PUBLIC }) };
+  }
+
+  async updateProfile(id: string, dto: ProfileDto) {
+    const data = {
+      name: dto.name,
+      accountType: dto.accountType,
+      // Champ vidé : on efface le nom
+      organization: dto.organization === undefined ? undefined : dto.organization || null,
+    };
+    return { user: await this.prisma.user.update({ where: { id }, data, select: PUBLIC }) };
   }
 
   private async revoke(user: AuthUser) {

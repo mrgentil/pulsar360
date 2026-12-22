@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import Dial from "@/components/Dial";
+import AccountTypePrompt from "@/components/app/AccountTypePrompt";
 import { useSession } from "@/components/app/Session";
 import { useBrand } from "@/components/app/useBrand";
 import { useNow } from "@/components/app/useNow";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { dialPosts, isLate } from "@/lib/contents";
 import { channelLabel, CHANNELS, cityOf } from "@/lib/labels";
 import { formatDay, inZone } from "@/lib/time";
+import { wordsFor } from "@/lib/accountTypes";
 import { cn, plural } from "@/lib/utils";
 import { Role, type BrandSummary } from "@/types/brand";
 
@@ -20,11 +22,20 @@ const card = "rounded-2xl border bg-white";
 
 export default function DashboardPage() {
   const { current } = useSession();
-  return current ? <BrandDay summary={current} /> : <NoBrand />;
+  return (
+    <>
+      <AccountTypePrompt />
+      {current ? <BrandDay summary={current} /> : <NoBrand />}
+    </>
+  );
 }
 
 function NoBrand() {
   const { hour } = useNow("Africa/Kinshasa");
+  const { user } = useSession();
+  const words = wordsFor(user.accountType);
+  const member = user.accountType === "MEMBER";
+  const clients = words.one === "client";
   return (
     <section className={cn(card, "grid items-center gap-8 p-6 sm:p-8 lg:grid-cols-[1.2fr_1fr] lg:gap-12")}>
       <Dial
@@ -36,13 +47,32 @@ function NoBrand() {
         className="mx-auto max-w-[520px]"
       />
       <div className="flex flex-col items-start gap-5">
-        <h1 className="text-[28px] leading-tight tracking-tight">Commencez par créer une marque</h1>
-        <p className="max-w-md text-soft">
-          Son ton, ses couleurs, ses canaux et son équipe y seront rangés. Son cadran apparaîtra ici.
-        </p>
-        <Button asChild>
-          <Link href="/dashboard/brands?nouvelle=1">Créer une marque</Link>
-        </Button>
+        {member ? (
+          <>
+            <h1 className="text-[28px] leading-tight tracking-tight">Vous n’êtes encore dans aucune équipe</h1>
+            <p className="max-w-md text-soft">
+              Donnez votre adresse <strong className="font-semibold text-ink">{user.email}</strong> à votre responsable.
+              Il vous ajoutera depuis la page Équipe de sa marque, puis ses contenus apparaîtront ici.
+            </p>
+            <Button asChild variant="outline">
+              <Link href="/dashboard/brands?nouvelle=1">Créer plutôt ma propre marque</Link>
+            </Button>
+          </>
+        ) : (
+          <>
+            <h1 className="text-[28px] leading-tight tracking-tight">
+              {clients ? "Ajoutez votre premier client" : `Commencez par créer ${words.one === "espace" ? "votre espace" : "une marque"}`}
+            </h1>
+            <p className="max-w-md text-soft">
+              {clients
+                ? "Son ton, ses couleurs, ses canaux et son équipe y seront rangés. Il validera ses contenus avec un lien, sans créer de compte."
+                : "Son ton, ses couleurs, ses canaux et son équipe y seront rangés. Son cadran apparaîtra ici."}
+            </p>
+            <Button asChild>
+              <Link href="/dashboard/brands?nouvelle=1">{clients ? "Ajouter un client" : words.one === "espace" ? "Créer mon espace" : "Créer une marque"}</Link>
+            </Button>
+          </>
+        )}
       </div>
     </section>
   );

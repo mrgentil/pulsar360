@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
@@ -6,6 +6,7 @@ import { CurrentUser, type AuthUser } from '../common/current-user';
 import { AuthService, type OAuthProfile } from './auth.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
+import { ProfileDto } from './dto/profile.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { JwtRolesGuard } from './jwt-roles.guard';
@@ -60,6 +61,13 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return this.auth.me(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @perMinute(20)
+  @Patch('me')
+  updateProfile(@CurrentUser() user: AuthUser, @Body() dto: ProfileDto) {
+    return this.auth.updateProfile(user.id, dto);
   }
 
   @UseGuards(JwtAuthGuard)

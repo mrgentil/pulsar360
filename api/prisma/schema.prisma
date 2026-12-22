@@ -15,6 +15,15 @@ enum Role {
   VIEWER
 }
 
+// Ce que la personne fait, choisi à l'inscription
+enum AccountType {
+  AGENCY
+  BRAND
+  CREATOR
+  FREELANCE
+  MEMBER
+}
+
 enum ChannelType {
   INSTAGRAM
   FACEBOOK
@@ -50,6 +59,9 @@ model User {
   password        String
   avatarUrl       String?
   role            Role     @default(EDITOR)
+  // Vide pour les comptes créés avant ce choix ou via Google et Facebook
+  accountType     AccountType?
+  organization    String?
   isEmailVerified Boolean  @default(false)
   provider        String?
   providerId      String?

@@ -15,6 +15,8 @@ type Session = {
   current: BrandSummary | null;
   selectBrand: (id: string) => void;
   reloadBrands: () => Promise<void>;
+  /** Remplace le compte affiché après une modification du profil */
+  setUser: (user: CurrentUser) => void;
   signOut: () => void;
 };
 
@@ -80,6 +82,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         current: brands.find((b) => b.id === brandId) ?? brands[0] ?? null,
         selectBrand,
         reloadBrands,
+        setUser,
         signOut,
       },
     [user, brands, brandId, selectBrand, reloadBrands, signOut]

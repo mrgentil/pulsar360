@@ -1,8 +1,16 @@
 "use client";
 
+import type { AccountType } from "./accountTypes";
 import { api, getAuthToken } from "./api";
 
-export type RegisterPayload = { email: string; password: string; name: string };
+export type RegisterPayload = {
+  email: string;
+  password: string;
+  name: string;
+  accountType: AccountType;
+  organization?: string;
+};
+export type ProfilePayload = { name?: string; accountType?: AccountType; organization?: string };
 export type LoginPayload = { email: string; password: string };
 export type CurrentUser = {
   id: string;
@@ -11,6 +19,8 @@ export type CurrentUser = {
   role: string;
   isEmailVerified: boolean;
   avatarUrl: string | null;
+  accountType: AccountType | null;
+  organization: string | null;
 };
 type Ack = { ok: boolean; message: string };
 
@@ -55,6 +65,10 @@ export async function verifyEmail(token: string) {
 
 export async function getMe() {
   return (await api.get<{ user: CurrentUser }>("/auth/me")).data.user;
+}
+
+export async function updateProfile(payload: ProfilePayload) {
+  return (await api.patch<{ user: CurrentUser }>("/auth/me", payload)).data.user;
 }
 
 export async function forgotPassword(email: string) {

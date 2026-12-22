@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { CalendarDays, FileText, House, LogOut, Menu, Store, Users, X } from "lucide-react";
 import Logo from "@/components/Logo";
 import { Button } from "@/components/ui/button";
+import { accountType, wordsFor } from "@/lib/accountTypes";
 import { cn } from "@/lib/utils";
 import BrandMark from "./BrandMark";
 import { useSession } from "./Session";
@@ -14,7 +15,7 @@ const NAV = [
   { href: "/dashboard", label: "Tableau de bord", icon: House },
   { href: "/dashboard/calendar", label: "Calendrier", icon: CalendarDays },
   { href: "/dashboard/contents", label: "Contenus", icon: FileText },
-  { href: "/dashboard/brands", label: "Marques", icon: Store },
+  { href: "/dashboard/brands", label: "", icon: Store },
   { href: "/dashboard/team", label: "Équipe", icon: Users },
 ];
 
@@ -22,6 +23,8 @@ export default function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { user, brands, current, selectBrand, signOut } = useSession();
   const [open, setOpen] = useState(false);
+  const words = wordsFor(user.accountType);
+  const type = accountType(user.accountType);
   useEffect(() => setOpen(false), [pathname]);
 
   return (
@@ -81,17 +84,26 @@ export default function Shell({ children }: { children: ReactNode }) {
                   )}
                 >
                   <Icon aria-hidden="true" className="size-[18px]" strokeWidth={1.6} />
-                  {label}
+                  {label || words.title}
                 </Link>
               );
             })}
           </nav>
 
           <div className="mt-auto border-t pt-4">
-            <div className="px-3 pb-2">
-              <p className="truncate font-semibold">{user.name || user.email}</p>
-              {user.name && <p className="truncate text-sm text-muted">{user.email}</p>}
-            </div>
+            <Link
+              href="/dashboard/profil"
+              aria-current={pathname === "/dashboard/profil" ? "page" : undefined}
+              className={cn(
+                "mb-1 block rounded-lg px-3 py-2 transition-colors hover:bg-paper",
+                pathname === "/dashboard/profil" && "bg-paper"
+              )}
+            >
+              <span className="block truncate font-semibold">{user.name || user.email}</span>
+              <span className="block truncate text-sm text-muted">
+                {type ? type.label : user.name ? user.email : "Mon profil"}
+              </span>
+            </Link>
             <button
               type="button"
               onClick={signOut}
