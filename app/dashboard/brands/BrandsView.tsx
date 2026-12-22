@@ -113,7 +113,11 @@ export default function BrandsView() {
           <DialogHeader>
             <DialogTitle>{words.dialog}</DialogTitle>
           </DialogHeader>
-          <BrandForm onSubmit={create} onCancel={() => setCreating(false)} />
+          <BrandForm
+            submitLabel={feminine ? "Créer la marque" : `Créer ${words.one === "client" ? "le client" : "l’espace"}`}
+            onSubmit={create}
+            onCancel={() => setCreating(false)}
+          />
         </DialogContent>
       </Dialog>
     </>

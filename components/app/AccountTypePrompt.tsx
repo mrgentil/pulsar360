@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { motion } from "motion/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api";
 import type { AccountType } from "@/lib/accountTypes";
 import { updateProfile } from "@/lib/auth";
-import AccountTypePicker from "./AccountTypePicker";
+import { Field } from "@/components/ui/field";
+import AccountTypeSelect from "./AccountTypeSelect";
 import { useSession } from "./Session";
 
 /** Pour les comptes créés avant ce choix, ou avec Google et Facebook */
@@ -32,15 +34,26 @@ export default function AccountTypePrompt() {
   }
 
   return (
-    <section aria-labelledby="type-title" className="flex flex-col gap-5 rounded-2xl border bg-white p-6 sm:p-8">
+    <motion.section
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+      aria-labelledby="type-title"
+      className="flex flex-col gap-5 rounded-2xl border bg-white p-6 sm:p-8">
       <div>
         <h2 id="type-title" className="text-xl">Dites-nous ce que vous faites</h2>
         <p className="mt-1.5 text-soft">Pulsar360 adapte ses écrans et ses mots à votre façon de travailler.</p>
       </div>
-      <AccountTypePicker legend="Vous êtes…" value={type} onChange={setType} columns />
-      <Button className="self-start" disabled={!type || saving} onClick={save}>
-        {saving ? "Enregistrement" : "Enregistrer"}
-      </Button>
-    </section>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="sm:w-[420px]">
+          <Field id="accountType" label="Vous êtes…">
+            <AccountTypeSelect id="accountType" value={type} onChange={setType} />
+          </Field>
+        </div>
+        <Button className="sm:mt-[30px]" disabled={!type || saving} onClick={save}>
+          {saving ? "Enregistrement" : "Enregistrer"}
+        </Button>
+      </div>
+    </motion.section>
   );
 }

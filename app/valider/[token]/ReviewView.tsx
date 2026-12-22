@@ -8,12 +8,17 @@ import Logo from "@/components/Logo";
 import Versions from "@/components/contents/Versions";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { AnimatePresence, motion } from "motion/react";
+import FormAlert from "@/components/form/FormAlert";
+import Shake from "@/components/form/Shake";
+import { useValidation } from "@/components/form/useValidation";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/api";
 import { mediaURL, reviewAPI } from "@/lib/api/contents";
 import { cityOf } from "@/lib/labels";
 import { formatMoment } from "@/lib/time";
+import { maxLength, minLength, required } from "@/lib/validation";
 import type { Review } from "@/types/content";
 
 const NAME_KEY = "pulsar360.reviewer";
@@ -25,7 +30,14 @@ export default function ReviewView({ token }: { token: string }) {
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [correcting, setCorrecting] = useState(false);
-  const [errors, setErrors] = useState<{ name?: string; note?: string; send?: string }>({});
+  const [sendError, setSendError] = useState("");
+  const v = useValidation(
+    { name, note },
+    {
+      name: [required("Indiquez votre nom"), minLength(2, "Indiquez votre nom en entier"), maxLength(70, "Le nom")],
+      note: [required("Dites ce qu’il faut corriger"), maxLength(1000, "Le message")],
+    }
+  );
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -45,15 +57,8 @@ export default function ReviewView({ token }: { token: string }) {
   }, [token]);
 
   async function decide(decision: "approved" | "returned") {
-    const found = {
-      name: name.trim().length < 2 ? "Indiquez votre nom" : undefined,
-      note: decision === "returned" && !note.trim() ? "Dites ce qu’il faut corriger" : undefined,
-    };
-    setErrors(found);
-    if (found.name || found.note) {
-      document.getElementById(found.note ? "note" : "name")?.focus();
-      return;
-    }
+    setSendError("");
+    if (!v.validate(decision === "returned" ? ["name", "note"] : ["name"])) return;
     setBusy(true);
     try {
       setReview(await reviewAPI.decide(token, { decision, name: name.trim(), ...(decision === "returned" && { note: note.trim() }) }));
@@ -64,7 +69,7 @@ export default function ReviewView({ token }: { token: string }) {
       }
       window.scrollTo({ top: 0 });
     } catch (err) {
-      setErrors({ send: errorMessage(err, "Votre réponse n’est pas partie. Réessayez.") });
+      setSendError(errorMessage(err, "Votre réponse n’est pas partie. Réessayez."));
       // Quelqu'un d'autre a pu répondre entre-temps
       reviewAPI.view(token).then(setReview).catch(() => undefined);
     } finally {
@@ -134,23 +139,43 @@ export default function ReviewView({ token }: { token: string }) {
             }}
             className="flex flex-col gap-4 rounded-2xl border bg-white p-5 sm:p-8"
           >
-            <Field id="name" label="Votre nom" error={errors.name}>
-              <Input id="name" autoComplete="name" maxLength={70} value={name} aria-invalid={!!errors.name} aria-describedby="name-note" onChange={(e) => setName(e.target.value)} />
+            <Field id="name" label="Votre nom" error={v.errorOf("name")}>
+              <Input {...v.field("name", false)} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
-            {correcting && (
-              <Field id="note" label="Ce qu’il faut corriger" error={errors.note}>
-                <Textarea id="note" rows={4} maxLength={1000} autoFocus value={note} aria-invalid={!!errors.note} aria-describedby="note-note" onChange={(e) => setNote(e.target.value)} />
-              </Field>
-            )}
-            {errors.send && <p role="alert" className="text-danger">{errors.send}</p>}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <AnimatePresence initial={false}>
+              {correcting && (
+                <motion.div
+                  key="note"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
+                  className="-m-1 overflow-hidden p-1"
+                >
+                  <Field id="note" label="Ce qu’il faut corriger" error={v.errorOf("note")}>
+                    <Textarea {...v.field("note", false)} rows={4} autoFocus value={note} onChange={(e) => setNote(e.target.value)} />
+                  </Field>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <FormAlert message={sendError} />
+            <Shake trigger={v.attempts} className="grid gap-3 sm:grid-cols-2">
               <Button type="submit" disabled={busy} className="min-h-13 text-lg">
                 {busy ? "Envoi en cours" : correcting ? "Envoyer la correction" : "Approuver"}
               </Button>
-              <Button type="button" variant="outline" disabled={busy} className="min-h-13" onClick={() => { setCorrecting(!correcting); setErrors({}); }}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                className="min-h-13"
+                onClick={() => {
+                  setCorrecting(!correcting);
+                  setSendError("");
+                }}
+              >
                 {correcting ? "Annuler" : "Demander une correction"}
               </Button>
-            </div>
+            </Shake>
           </form>
         )}
 

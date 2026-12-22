@@ -2,7 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import AccountTypePicker from "@/components/app/AccountTypePicker";
+import AccountTypeSelect from "@/components/app/AccountTypeSelect";
+import FormAlert from "@/components/form/FormAlert";
+import Shake from "@/components/form/Shake";
+import { useValidation } from "@/components/form/useValidation";
 import { useSession } from "@/components/app/Session";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -10,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { accountType, type AccountType } from "@/lib/accountTypes";
 import { errorMessage } from "@/lib/api";
 import { updateProfile } from "@/lib/auth";
+import { maxLength, required } from "@/lib/validation";
 
 export default function ProfilePage() {
   const { user, setUser } = useSession();
@@ -19,10 +23,15 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const info = accountType(type);
+  const v = useValidation(
+    { name, organization },
+    { name: [required("Indiquez votre nom"), maxLength(80, "Le nom")], organization: [maxLength(50, "Le nom")] }
+  );
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
+    if (!v.validate(info?.organization ? ["name", "organization"] : ["name"])) return;
     setSaving(true);
     try {
       setUser(
@@ -43,33 +52,32 @@ export default function ProfilePage() {
   return (
     <>
       <h1 className="text-[28px] leading-tight tracking-tight">Mon profil</h1>
-      <form onSubmit={onSubmit} className="flex max-w-2xl flex-col gap-6 rounded-2xl border bg-white p-6 sm:p-8">
-        <Field id="name" label="Votre nom">
-          <Input id="name" autoComplete="name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+      <form onSubmit={onSubmit} noValidate className="flex max-w-2xl flex-col gap-6 rounded-2xl border bg-white p-6 sm:p-8">
+        <Field id="name" label="Votre nom" error={v.errorOf("name")}>
+          <Input {...v.field("name", false)} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field id="email" label="E-mail" hint="Il sert à vous connecter et à vous ajouter dans une équipe">
           <Input id="email" value={user.email} readOnly aria-describedby="email-note" className="bg-paper" />
         </Field>
-        <AccountTypePicker legend="Vous êtes…" value={type} onChange={setType} columns />
+        <Field id="accountType" label="Vous êtes…">
+          <AccountTypeSelect id="accountType" value={type} onChange={setType} />
+        </Field>
         {info?.organization && (
-          <Field id="organization" label={`${info.organization.label} (facultatif)`}>
+          <Field id="organization" label={`${info.organization.label} (facultatif)`} error={v.errorOf("organization")}>
             <Input
-              id="organization"
+              {...v.field("organization", false)}
               autoComplete="organization"
-              maxLength={50}
               value={organization}
               onChange={(e) => setOrganization(e.target.value)}
             />
           </Field>
         )}
-        {error && (
-          <p role="alert" className="text-danger">
-            {error}
-          </p>
-        )}
-        <Button type="submit" className="self-start" disabled={saving}>
-          {saving ? "Enregistrement" : "Enregistrer"}
-        </Button>
+        <FormAlert message={error} />
+        <Shake trigger={v.attempts} className="self-start">
+          <Button type="submit" disabled={saving}>
+            {saving ? "Enregistrement" : "Enregistrer"}
+          </Button>
+        </Shake>
       </form>
     </>
   );

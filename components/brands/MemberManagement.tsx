@@ -8,9 +8,13 @@ import ConfirmDialog from "@/components/app/ConfirmDialog";
 import { useSession } from "@/components/app/Session";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import FormAlert from "@/components/form/FormAlert";
+import Shake from "@/components/form/Shake";
+import { useValidation } from "@/components/form/useValidation";
 import { Field } from "@/components/ui/field";
 import { fieldClass, Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/api";
+import { email as emailRule, required } from "@/lib/validation";
 import { brandsAPI } from "@/lib/api/brands";
 import { ROLES } from "@/lib/labels";
 import { Role, type Brand, type Member } from "@/types/brand";
@@ -34,16 +38,22 @@ export default function MemberManagement({
   const [email, setEmail] = useState("");
   const [role, setRole] = useState(Role.EDITOR);
   const [error, setError] = useState("");
+  const v = useValidation(
+    { "member-email": email },
+    { "member-email": [required("Indiquez l’adresse e-mail de la personne"), emailRule] }
+  );
 
   async function add(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError("");
+    if (!v.validate()) return;
+    setBusy(true);
     try {
       await brandsAPI.addMember(brand.id, { email: email.trim().toLowerCase(), role });
       toast.success("Membre ajouté");
       setAdding(false);
       setEmail("");
+      v.reset();
       await onChange();
     } catch (err) {
       setError(errorMessage(err, "Le membre n’a pas pu être ajouté"));
@@ -124,13 +134,13 @@ export default function MemberManagement({
             <DialogTitle>Ajouter un membre</DialogTitle>
             <DialogDescription>La personne doit déjà avoir un compte Pulsar360.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={add} className="flex flex-col gap-5">
-            <Field id="member-email" label="E-mail" error={error}>
+          <form onSubmit={add} noValidate className="flex flex-col gap-5">
+            <Field id="member-email" label="E-mail" error={v.errorOf("member-email")}>
               <Input
-                id="member-email"
+                {...v.field("member-email", false)}
                 type="email"
-                required
-                aria-describedby="member-email-note"
+                inputMode="email"
+                autoComplete="off"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
@@ -150,14 +160,15 @@ export default function MemberManagement({
                 ))}
               </select>
             </Field>
-            <div className="flex flex-wrap justify-end gap-3">
+            <FormAlert message={error} />
+            <Shake trigger={v.attempts} className="flex flex-wrap justify-end gap-3">
               <Button type="button" variant="outline" onClick={() => setAdding(false)}>
                 Annuler
               </Button>
               <Button type="submit" disabled={busy}>
-                Ajouter
+                {busy ? "Ajout en cours" : "Ajouter"}
               </Button>
-            </div>
+            </Shake>
           </form>
         </DialogContent>
       </Dialog>

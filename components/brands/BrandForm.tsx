@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import Shake from "@/components/form/Shake";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { fieldClass, Input } from "@/components/ui/input";
@@ -15,14 +16,19 @@ import WordList from "./WordList";
 const color = z.string().regex(/^#[0-9a-f]{6}$/i, "Format attendu : #063454").or(z.literal(""));
 
 const schema = z.object({
-  name: z.string().trim().min(2, "2 caractères minimum").max(50, "50 caractères maximum"),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Indiquez un nom")
+    .min(2, "Le nom doit faire au moins 2 caractères")
+    .max(50, "Le nom est trop long : 50 caractères au plus"),
   slug: z
     .string()
-    .min(2, "2 caractères minimum")
-    .max(30, "30 caractères maximum")
-    .regex(/^[a-z0-9-]+$/, "Lettres minuscules, chiffres et tirets uniquement"),
-  description: z.string().max(500, "500 caractères maximum"),
-  tone: z.string().max(200, "200 caractères maximum"),
+    .min(2, "L’identifiant doit faire au moins 2 caractères")
+    .max(30, "L’identifiant est trop long : 30 caractères au plus")
+    .regex(/^[a-z0-9-]+$/, "Lettres minuscules, chiffres et tirets uniquement, sans espace ni accent"),
+  description: z.string().max(500, "La description est trop longue : 500 caractères au plus"),
+  tone: z.string().max(200, "Le ton est trop long : 200 caractères au plus"),
   logoUrl: z.url({ protocol: /^https?$/, error: "Adresse web attendue, par exemple https://exemple.com/logo.png" }).or(z.literal("")),
   primaryColor: color,
   secondaryColor: color,
@@ -43,16 +49,20 @@ const slugify = (name: string) =>
 
 export default function BrandForm({
   brand,
+  submitLabel = "Créer la marque",
   onSubmit,
   onCancel,
 }: {
   brand?: Brand | BrandSummary;
+  /** Texte du bouton en création */
+  submitLabel?: string;
   /** En modification, le slug est à ignorer : l'API le refuse. */
   onSubmit: (data: CreateBrandData) => Promise<void>;
   onCancel: () => void;
 }) {
   const [ctas, setCtas] = useState(brand?.ctas ?? []);
   const [forbidden, setForbidden] = useState(brand?.forbidden ?? []);
+  const [attempts, setAttempts] = useState(0);
   const {
     register,
     handleSubmit,
@@ -60,6 +70,8 @@ export default function BrandForm({
     watch,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<Values>({
+    // Vérifié en quittant le champ, puis à chaque frappe
+    mode: "onTouched",
     resolver: zodResolver(schema),
     defaultValues: {
       name: brand?.name ?? "",
@@ -86,7 +98,7 @@ export default function BrandForm({
       ctas,
       forbidden,
     });
-  });
+  }, () => setAttempts((n) => n + 1));
 
   const nameField = register("name", {
     onChange: (e) => {
@@ -169,14 +181,14 @@ export default function BrandForm({
           </select>
         </Field>
       </div>
-      <div className="flex flex-wrap justify-end gap-3 pt-2">
+      <Shake trigger={attempts} className="flex flex-wrap justify-end gap-3 pt-2">
         <Button type="button" variant="outline" onClick={onCancel}>
           Annuler
         </Button>
         <Button type="submit" disabled={isSubmitting}>
-          {brand ? "Enregistrer" : "Créer la marque"}
+          {brand ? "Enregistrer" : isSubmitting ? "Création en cours" : submitLabel}
         </Button>
-      </div>
+      </Shake>
     </form>
   );
 }

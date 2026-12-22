@@ -2,14 +2,18 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import Dial from "@/components/Dial";
 import Logo from "@/components/Logo";
+import Rise from "@/components/Rise";
 import { DEMO_DESCRIPTION, DEMO_NOW, DEMO_POSTS } from "@/lib/demo";
 
 export default function AuthLayout({
   title,
+  eyebrow,
   intro,
   children,
 }: {
   title: string;
+  /** Au-dessus du titre, par exemple la progression */
+  eyebrow?: ReactNode;
   intro?: ReactNode;
   children?: ReactNode;
 }) {
@@ -19,11 +23,12 @@ export default function AuthLayout({
         <Link href="/" aria-label="Pulsar360, retour à l’accueil" className="self-start">
           <Logo />
         </Link>
-        <div className="m-auto flex w-full max-w-[400px] flex-col gap-5 pb-10">
+        <Rise className="m-auto flex w-full max-w-[400px] flex-col gap-5 pb-10">
+          {eyebrow}
           <h1 className="text-4xl leading-[1.15] tracking-tight">{title}</h1>
           {intro && <p className="text-soft">{intro}</p>}
           {children}
-        </div>
+        </Rise>
       </main>
       <div className="relative hidden overflow-hidden bg-night lg:block">
         <div className="absolute left-[8%] top-1/2 w-[130%] -translate-y-1/2">

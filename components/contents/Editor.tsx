@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { TriangleAlert } from "lucide-react";
+import ErrorText from "@/components/form/ErrorText";
+import Shake from "@/components/form/Shake";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -53,8 +55,15 @@ export default function Editor({
   const [saved] = useState(draft);
   const dirty = draft !== saved;
 
-  // Une erreur corrigée ne doit pas rester à l'écran
-  useEffect(() => setErrors({}), [draft]);
+  const [attempts, setAttempts] = useState(0);
+
+  // Une erreur disparaît dès que son champ change, les autres restent
+  const drop = (...keys: string[]) =>
+    setErrors((all) => (keys.some((k) => k in all) ? Object.fromEntries(Object.entries(all).filter(([k]) => !keys.includes(k))) : all));
+  useEffect(() => drop("title"), [title]);
+  useEffect(() => drop("channels", "body"), [versions]);
+  useEffect(() => drop("body"), [body]);
+  useEffect(() => drop("date"), [date, time]);
 
   // Prévient avant de fermer l'onglet avec un texte non enregistré
   useEffect(() => {
@@ -80,7 +89,19 @@ export default function Editor({
       else if (toUTC(date, time, brand.timezone) <= new Date()) found.date = "Cette date est déjà passée";
     }
     setErrors(found);
-    if (Object.keys(found).length) return;
+    if (Object.keys(found).length) {
+      setAttempts((n) => n + 1);
+      // Le focus va au premier champ à corriger, dans l'ordre de l'écran
+      const targets: [string, string][] = [
+        ["title", "#title"],
+        ["channels", "#canaux-choix input"],
+        ["body", "#body"],
+        ["date", "#date"],
+      ];
+      const target = targets.find(([k]) => k in found)?.[1];
+      if (target) requestAnimationFrame(() => document.querySelector<HTMLElement>(target)?.focus());
+      return;
+    }
 
     setBusy(submit ? "submit" : "save");
     try {
@@ -116,10 +137,10 @@ export default function Editor({
       }}
     >
       <Field id="title" label="Titre" hint="Pour votre équipe, il n’est pas publié" error={errors.title}>
-        <Input id="title" value={title} maxLength={120} aria-invalid={!!errors.title} aria-describedby="title-note" onChange={(e) => setTitle(e.target.value)} />
+        <Input id="title" value={title} maxLength={120} aria-invalid={!!errors.title || undefined} aria-describedby="title-note" onChange={(e) => setTitle(e.target.value)} />
       </Field>
 
-      <fieldset className="flex flex-col gap-2">
+      <fieldset id="canaux-choix" className="flex flex-col gap-2" aria-describedby={errors.channels ? "channels-note" : undefined}>
         <legend className="pb-2 font-medium">Canaux</legend>
         {brand.channels.length === 0 ? (
           <p className="text-soft">
@@ -157,12 +178,12 @@ export default function Editor({
             })}
           </div>
         )}
-        {errors.channels && <p role="alert" className="text-sm text-danger">{errors.channels}</p>}
+        <ErrorText id="channels-note" message={errors.channels} />
       </fieldset>
 
       <div className="flex flex-col gap-2">
         <Field id="body" label="Texte" hint={plural(body.length, "caractère")} error={errors.body}>
-          <Textarea id="body" rows={7} maxLength={5000} value={body} aria-invalid={!!errors.body} aria-describedby="body-note" onChange={(e) => setBody(e.target.value)} />
+          <Textarea id="body" rows={7} maxLength={5000} value={body} aria-invalid={!!errors.body || undefined} aria-describedby="body-note" onChange={(e) => setBody(e.target.value)} />
         </Field>
         {brand.ctas.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
@@ -233,13 +254,30 @@ export default function Editor({
       <fieldset>
         <legend className="pb-2 font-medium">Départ, heure de {cityOf(brand.timezone)}</legend>
         <div className="grid max-w-md grid-cols-[1.4fr_1fr] gap-3">
-          <Input type="date" className="min-w-0" aria-label="Date" value={date} aria-invalid={!!errors.date} onChange={(e) => setDate(e.target.value)} />
-          <Input type="time" className="min-w-0" aria-label="Heure" value={time} aria-invalid={!!errors.date} onChange={(e) => setTime(e.target.value)} />
+          <Input
+            id="date"
+            type="date"
+            className="min-w-0"
+            aria-label="Date"
+            value={date}
+            aria-invalid={!!errors.date || undefined}
+            aria-describedby={errors.date ? "date-note" : undefined}
+            onChange={(e) => setDate(e.target.value)}
+          />
+          <Input
+            type="time"
+            className="min-w-0"
+            aria-label="Heure"
+            value={time}
+            aria-invalid={!!errors.date || undefined}
+            aria-describedby={errors.date ? "date-note" : undefined}
+            onChange={(e) => setTime(e.target.value)}
+          />
         </div>
-        {errors.date && <p role="alert" className="pt-1.5 text-sm text-danger">{errors.date}</p>}
+        <ErrorText id="date-note" message={errors.date} className="pt-1.5" />
       </fieldset>
 
-      <div className="flex flex-wrap gap-3 border-t pt-6">
+      <Shake trigger={attempts} className="flex flex-wrap gap-3 border-t pt-6">
         <Button type="submit" disabled={!!busy}>
           {busy === "submit" ? "Envoi en cours" : "Envoyer en validation"}
         </Button>
@@ -251,7 +289,7 @@ export default function Editor({
             Annuler
           </Button>
         )}
-      </div>
+      </Shake>
     </form>
   );
 }

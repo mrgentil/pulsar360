@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { CalendarDays, FileText, House, LogOut, Menu, Store, Users, X } from "lucide-react";
+import { motion } from "motion/react";
 import Logo from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { accountType, wordsFor } from "@/lib/accountTypes";
@@ -116,7 +117,15 @@ export default function Shell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <main className="mx-auto flex w-full min-w-0 max-w-[1400px] flex-col gap-6 px-4 py-6 sm:p-8">{children}</main>
+      <motion.main
+        key={pathname}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+        className="mx-auto flex w-full min-w-0 max-w-[1400px] flex-col gap-6 px-4 py-6 sm:p-8"
+      >
+        {children}
+      </motion.main>
     </div>
   );
 }

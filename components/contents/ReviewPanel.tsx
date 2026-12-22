@@ -4,7 +4,11 @@ import { useState, type FormEvent } from "react";
 import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { motion } from "motion/react";
+import Shake from "@/components/form/Shake";
+import { useValidation } from "@/components/form/useValidation";
 import { Textarea } from "@/components/ui/textarea";
+import { maxLength, required } from "@/lib/validation";
 import { whatsappLink } from "@/lib/contents";
 import CopyButton from "./CopyButton";
 
@@ -33,11 +37,11 @@ export default function ReviewPanel({
 }) {
   const [returning, setReturning] = useState(false);
   const [note, setNote] = useState("");
-  const [error, setError] = useState("");
+  const v = useValidation({ note }, { note: [required("Dites ce qu’il faut corriger"), maxLength(1000, "Le message")] });
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!note.trim()) return setError("Dites ce qu’il faut corriger");
+    if (!v.validate()) return;
     onGiveBack(note.trim());
   }
 
@@ -78,15 +82,31 @@ export default function ReviewPanel({
         <section className="flex flex-col gap-3 border-t pt-6">
           <h2 className="text-lg">Ou décider vous-même</h2>
           {returning ? (
-            <form onSubmit={submit} className="flex flex-col gap-3">
-              <Field id="note" label="Ce qu’il faut corriger" error={error}>
-                <Textarea id="note" rows={3} maxLength={1000} autoFocus value={note} aria-describedby="note-note" onChange={(e) => setNote(e.target.value)} />
+            <motion.form
+              onSubmit={submit}
+              noValidate
+              className="flex flex-col gap-3"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+            >
+              <Field id="note" label="Ce qu’il faut corriger" error={v.errorOf("note")}>
+                <Textarea {...v.field("note", false)} rows={3} autoFocus value={note} onChange={(e) => setNote(e.target.value)} />
               </Field>
-              <div className="flex flex-wrap gap-3">
+              <Shake trigger={v.attempts} className="flex flex-wrap gap-3">
                 <Button type="submit" variant="night" disabled={busy}>Renvoyer</Button>
-                <Button type="button" variant="ghost" onClick={() => setReturning(false)}>Annuler</Button>
-              </div>
-            </form>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setReturning(false);
+                    v.reset();
+                  }}
+                >
+                  Annuler
+                </Button>
+              </Shake>
+            </motion.form>
           ) : (
             <div className="flex flex-wrap gap-3">
               <Button variant="night" disabled={busy} onClick={onApprove}>Valider</Button>

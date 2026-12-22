@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import localFont from "next/font/local";
+import MotionProvider from "@/components/MotionProvider";
 import ToasterProvider from "@/components/toaster-provider";
 import "./globals.css";
 
@@ -25,7 +26,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="fr" data-scroll-behavior="smooth" className={albert.variable}>
       <body className="font-sans">
-        {children}
+        <MotionProvider>{children}</MotionProvider>
         <ToasterProvider />
       </body>
     </html>
